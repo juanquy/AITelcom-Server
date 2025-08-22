@@ -1,0 +1,36 @@
+#cloud-config
+package_update: true
+packages:
+  - python3
+  - python3-pip
+  - python3-venv
+  - git
+  - systemd
+  - build-essential
+write_files:
+  - path: /etc/systemd/system/vllm.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=vLLM OpenAI-Compatible Server
+      After=network.target
+
+      [Service]
+      Type=simple
+      Environment=PYTHONUNBUFFERED=1
+      WorkingDirectory=/opt/vllm
+      ExecStart=/opt/vllm/venv/bin/python -m vllm.entrypoints.openai.api_server --model /models/model --host 0.0.0.0 --port 8000
+      Restart=on-failure
+      RestartSec=5
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [ bash, -lc, "mkdir -p /opt/vllm" ]
+  - [ bash, -lc, "python3 -m venv /opt/vllm/venv" ]
+  - [ bash, -lc, "/opt/vllm/venv/bin/pip install --upgrade pip wheel setuptools" ]
+  - [ bash, -lc, "/opt/vllm/venv/bin/pip install --index-url https://download.pytorch.org/whl/cu121 torch==2.3.1 torchvision==0.18.1" ]
+  - [ bash, -lc, "/opt/vllm/venv/bin/pip install vllm" ]
+  - [ bash, -lc, "systemctl daemon-reload && systemctl enable --now vllm" ]
+

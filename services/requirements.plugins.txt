@@ -1,0 +1,6 @@
+napalm==4.1.0
+netmiko==4.2.0
+ncclient==0.6.13
+tenacity==8.5.0
+junos-eznc
+napalm-sros

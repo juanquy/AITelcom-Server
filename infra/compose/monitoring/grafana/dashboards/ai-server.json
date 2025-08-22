@@ -1,0 +1,42 @@
+{
+  "title": "Telcom AI Server",
+  "panels": [
+    {
+      "type": "graph",
+      "title": "HTTP Requests per Second",
+      "targets": [
+        {"expr": "sum(rate(http_requests_total[1m]))", "legendFormat": "all"},
+        {"expr": "sum by (status) (rate(http_requests_total[1m]))", "legendFormat": "{{status}}"}
+      ],
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8}
+    },
+    {
+      "type": "heatmap",
+      "title": "Request Duration (s)",
+      "targets": [
+        {"expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95"}
+      ],
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8}
+    },
+    {
+      "type": "graph",
+      "title": "Webhook Events Ingested",
+      "targets": [
+        {"expr": "sum(rate(webhook_events_total[1m])) by (source)", "legendFormat": "{{source}}"}
+      ],
+      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8}
+    },
+    {
+      "type": "graph",
+      "title": "Correlation Incidents + Duration",
+      "targets": [
+        {"expr": "rate(correlation_incidents_total[5m])", "legendFormat": "incidents/s"},
+        {"expr": "histogram_quantile(0.95, rate(correlation_duration_seconds_bucket[5m]))", "legendFormat": "p95 duration"}
+      ],
+      "gridPos": {"x": 12, "y": 8, "w": 12, "h": 8}
+    }
+  ],
+  "schemaVersion": 27,
+  "version": 1
+}
+

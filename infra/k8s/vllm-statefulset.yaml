@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: vllm
+  namespace: telcom-ai
+spec:
+  selector:
+    matchLabels:
+      app: vllm
+  serviceName: vllm
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: vllm
+    spec:
+      containers:
+        - name: vllm
+          image: vllm/vllm-openai:latest
+          args: ["--model", "/models/model"]
+          ports:
+            - containerPort: 8000
+          volumeMounts:
+            - name: model-volume
+              mountPath: /models
+  volumeClaimTemplates:
+    - metadata:
+        name: model-volume
+      spec:
+        accessModes: ["ReadOnlyMany"]
+        resources:
+          requests:
+            storage: 50Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm
+  namespace: telcom-ai
+  labels:
+    app: vllm
+spec:
+  selector:
+    app: vllm
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+

@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Telcom AI Server – Settings</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 2rem; }
+    h2 { margin-top: 2rem; }
+    .grid { display: grid; grid-template-columns: 200px 1fr; gap: 8px 16px; max-width: 800px; }
+    label { font-weight: 600; }
+    input[type=text], input[type=password] { width: 100%; padding: 6px 8px; }
+    .section { border: 1px solid #ddd; padding: 16px; border-radius: 6px; margin-bottom: 16px; }
+    .actions { margin-top: 1rem; }
+    button { padding: 8px 14px; }
+    small { color: #666; }
+  </style>
+  </head>
+  <body>
+    <h1>Telcom AI Server – Settings</h1>
+    <form method="post" action="/ui/save">
+      <div class="section">
+        <h2>Admin</h2>
+        <div class="grid">
+          <label for="admin_token">Admin UI Token</label>
+          <input type="password" id="admin_token" name="admin_token" placeholder="required to save" />
+        </div>
+        <small>Set ADMIN_UI_TOKEN env or save here. Required to submit changes.</small>
+      </div>
+
+      <div class="section">
+        <h2>Zabbix Webhook</h2>
+        <div class="grid">
+          <label for="zabbix_token">Webhook Token</label>
+          <input type="text" id="zabbix_token" name="zabbix_token" value="{{ settings.zabbix_token }}" />
+
+          <label>Device ID field</label>
+          <input type="text" name="z_device_id" value="{{ settings.zabbix_mapping.device_id }}" />
+          <label>Problem field</label>
+          <input type="text" name="z_problem" value="{{ settings.zabbix_mapping.problem }}" />
+          <label>Severity field</label>
+          <input type="text" name="z_severity" value="{{ settings.zabbix_mapping.severity }}" />
+          <label>Status field</label>
+          <input type="text" name="z_status" value="{{ settings.zabbix_mapping.status }}" />
+          <label>Timestamp ISO field</label>
+          <input type="text" name="z_ts" value="{{ settings.zabbix_mapping.ts }}" />
+          <label>Date field</label>
+          <input type="text" name="z_date" value="{{ settings.zabbix_mapping.date }}" />
+          <label>Time field</label>
+          <input type="text" name="z_time" value="{{ settings.zabbix_mapping.time }}" />
+        </div>
+        <small>Configure Zabbix media type to POST to /webhooks/zabbix with header X-Zabbix-Token. Fields above will be used to parse payload.</small>
+      </div>
+
+      <div class="section">
+        <h2>Sandvine Metrics</h2>
+        <div class="grid">
+          <label for="sandvine_token">Ingest Token</label>
+          <input type="text" id="sandvine_token" name="sandvine_token" value="{{ settings.sandvine_token }}" />
+
+          <label>Device ID field</label>
+          <input type="text" name="s_device_id" value="{{ settings.sandvine_mapping.device_id }}" />
+          <label>Timestamp field</label>
+          <input type="text" name="s_ts" value="{{ settings.sandvine_mapping.ts }}" />
+          <label>Traffic bps field</label>
+          <input type="text" name="s_traffic" value="{{ settings.sandvine_mapping.traffic_bps }}" />
+          <label>Latency ms field</label>
+          <input type="text" name="s_latency" value="{{ settings.sandvine_mapping.latency_ms }}" />
+          <label>Packet loss % field</label>
+          <input type="text" name="s_loss" value="{{ settings.sandvine_mapping.packet_loss }}" />
+        </div>
+        <small>POST raw arrays to /ingest/sandvine; these field names will be mapped to the internal schema.</small>
+      </div>
+
+      <div class="actions">
+        <button type="submit">Save</button>
+      </div>
+    </form>
+
+    <p><small>Tip: Use /events/zabbix and /metrics/sandvine to verify recent data. Use /correlate to generate incidents.</small></p>
+
+    <div class="section">
+      <h2>Test Mapping – Zabbix</h2>
+      <form method="post" action="/ui/test/zabbix">
+        <div class="grid">
+          <label for="admin_token">Admin UI Token</label>
+          <input type="password" id="admin_token" name="admin_token" placeholder="required to run" />
+          <label for="payload">Payload (JSON)</label>
+          <textarea name="payload" id="payload" rows="8" style="grid-column: 1 / span 2; width:100%;"></textarea>
+        </div>
+        <div class="actions"><button type="submit">Parse</button></div>
+      </form>
+      {% if zabbix_preview %}
+      <pre>{{ zabbix_preview | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
+
+    <div class="section">
+      <h2>Test Mapping – Sandvine</h2>
+      <form method="post" action="/ui/test/sandvine">
+        <div class="grid">
+          <label for="admin_token2">Admin UI Token</label>
+          <input type="password" id="admin_token2" name="admin_token" placeholder="required to run" />
+          <label for="payload2">Payload (JSON Array)</label>
+          <textarea name="payload" id="payload2" rows="8" style="grid-column: 1 / span 2; width:100%;"></textarea>
+        </div>
+        <div class="actions"><button type="submit">Parse</button></div>
+      </form>
+      {% if sandvine_preview %}
+      <pre>{{ sandvine_preview | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
+
+    <div class="section">
+      <h2>Correlate (Preview)</h2>
+      <form method="post" action="/ui/correlate">
+        <div class="grid">
+          <label for="admin_token3">Admin UI Token</label>
+          <input type="password" id="admin_token3" name="admin_token" placeholder="required to run" />
+          <label for="site_map">Site Map (JSON)</label>
+          <textarea name="site_map" id="site_map" rows="6" style="grid-column: 1 / span 2; width:100%;">{
+}
+          </textarea>
+          <label for="window_sec">Window (seconds)</label>
+          <input type="text" id="window_sec" name="window_sec" value="300" />
+        </div>
+        <div class="actions"><button type="submit">Run</button></div>
+      </form>
+      {% if correlate_preview %}
+      <pre>{{ correlate_preview | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
+  </body>
+  </html>

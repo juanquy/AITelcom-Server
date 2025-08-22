@@ -1,0 +1,18 @@
+[Unit]
+Description=Telcom AI Server (FastAPI)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory=/opt/telcom-ai
+ExecStart=/usr/bin/uvicorn services.server.main:app --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=5
+User=telcom
+Group=telcom
+
+[Install]
+WantedBy=multi-user.target
+

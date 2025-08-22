@@ -1,0 +1,28 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      - POSTGRES_DB=telcomai
+      - POSTGRES_USER=telcom
+      - POSTGRES_PASSWORD=change_me
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - ai
+
+  server:
+    environment:
+      - DATABASE_URL=postgresql://telcom:change_me@postgres:5432/telcomai
+    depends_on:
+      - postgres
+
+networks:
+  ai: {}
+
+volumes:
+  pgdata: {}
+

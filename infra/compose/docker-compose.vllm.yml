@@ -1,0 +1,27 @@
+version: "3.9"
+
+services:
+  vllm:
+    image: vllm/vllm-openai:latest
+    command: ["--model", "/models/model"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities: ["gpu"]
+    ports:
+      - "8000:8000"
+    volumes:
+      - /models:/models:ro
+    networks:
+      - ai
+
+  server:
+    environment:
+      - LLM_PROVIDER=vllm
+      - LLM_BASE_URL=http://vllm:8000
+      - LLM_MODEL=llama-3-8b-instruct
+
+networks:
+  ai: {}
+

@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ai-server-config
+  namespace: telcom-ai
+data:
+  LLM_PROVIDER: "mock"
+  LLM_BASE_URL: "http://vllm.telcom-ai:8000"
+  LLM_MODEL: "meta-llama/Llama-3.1-8B-Instruct"
+  LLM_MAX_TOKENS: "512"
+  LLM_TEMPERATURE: "0.2"
+  UI_COOKIE_SECRET: "change-me"
+  SETTINGS_PATH: "/app/data/config.json"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ai-server-secrets
+  namespace: telcom-ai
+type: Opaque
+stringData:
+  ADMIN_UI_TOKEN: "change_me"
+  ZABBIX_WEBHOOK_TOKEN: "change_me"
+  SANDVINE_INGEST_TOKEN: "change_me"
+  DATABASE_URL: "sqlite:////app/data/app.db"
+

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: ai-server
+  namespace: telcom-ai
+  labels:
+    app: ai-server
+spec:
+  type: ClusterIP
+  selector:
+    app: ai-server
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

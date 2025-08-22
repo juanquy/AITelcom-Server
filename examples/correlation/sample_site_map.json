@@ -1,0 +1,6 @@
+{
+  "olt-01": "site-a",
+  "bng-01": "site-a",
+  "ap-1001": "site-b",
+  "sandvine-edge-1": "site-a"
+}

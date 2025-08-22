@@ -1,0 +1,33 @@
+{
+  "zabbix_events": [
+    {
+      "device_id": "olt-01",
+      "problem": "ONU flaps on PON1",
+      "severity": "high",
+      "status": "problem",
+      "ts": "2025-01-01T10:00:00Z"
+    },
+    {
+      "device_id": "ap-1001",
+      "problem": "AP offline",
+      "severity": "average",
+      "status": "problem",
+      "ts": "2025-01-01T10:01:30Z"
+    }
+  ],
+  "sandvine_metrics": [
+    {
+      "device_id": "sandvine-edge-1",
+      "ts": "2025-01-01T10:00:40Z",
+      "traffic_bps": 0.5,
+      "latency_ms": 120,
+      "packet_loss": 7.5
+    }
+  ],
+  "site_map": {
+    "olt-01": "site-a",
+    "ap-1001": "site-b",
+    "sandvine-edge-1": "site-a"
+  },
+  "window_sec": 300
+}

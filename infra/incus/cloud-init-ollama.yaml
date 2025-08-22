@@ -1,0 +1,27 @@
+#cloud-config
+package_update: true
+packages:
+  - curl
+  - systemd
+write_files:
+  - path: /etc/systemd/system/ollama.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=Ollama Service
+      After=network.target
+
+      [Service]
+      Type=simple
+      ExecStart=/usr/local/bin/ollama serve
+      Restart=on-failure
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [ bash, -lc, "curl -fsSL https://ollama.com/install.sh | sh" ]
+  - [ bash, -lc, "systemctl daemon-reload && systemctl enable --now ollama" ]
+  # Optional example: preload a model
+  #- [ bash, -lc, "/usr/local/bin/ollama pull llama3:8b" ]
+

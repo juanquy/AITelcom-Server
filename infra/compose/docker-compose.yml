@@ -1,0 +1,55 @@
+version: "3.9"
+
+services:
+  server:
+    build:
+      context: ../../
+      dockerfile: infra/compose/server.Dockerfile
+    image: telcom-ai-server:dev
+    env_file:
+      - ../../.env
+    ports:
+      - "8080:8080"
+    command: ["uvicorn", "services.server.main:app", "--host", "0.0.0.0", "--port", "8080"]
+    restart: unless-stopped
+    networks:
+      - ai
+    volumes:
+      - ../../services:/app/services:ro
+      - ../../data:/app/data
+
+  # Optional: vLLM serving via an OpenAI-compatible endpoint
+  # Configure model path via environment when enabling
+  # vllm:
+  #   image: vllm/vllm-openai:latest
+  #   command: ["--model", "/models/llama"]
+  #   ports:
+  #     - "8000:8000"
+  #   volumes:
+  #     - /models:/models:ro
+  #   networks:
+  #     - ai
+
+  # Optional: Ollama serving with OpenAI-compatible API (recent versions)
+  # ollama:
+  #   image: ollama/ollama:latest
+  #   runtime: nvidia
+  #   environment:
+  #     - OLLAMA_ORIGINS=*
+  #   devices:
+  #     - "/dev/nvidiactl:/dev/nvidiactl"
+  #     - "/dev/nvidia-uvm:/dev/nvidia-uvm"
+  #     - "/dev/nvidia-uvm-tools:/dev/nvidia-uvm-tools"
+  #     - "/dev/nvidia0:/dev/nvidia0"
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama:/root/.ollama
+  #   networks:
+  #     - ai
+
+networks:
+  ai: {}
+
+volumes:
+  ollama: {}
