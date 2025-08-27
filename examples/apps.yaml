@@ -1,0 +1,9 @@
+categories:
+  web: [tcp/80, tcp/443]
+  dns: [udp/53]
+  ntp: [udp/123]
+  ssh: [tcp/22]
+  mail: [tcp/25, tcp/587, tcp/993]
+  database: [tcp/5432, tcp/3306]
+  streaming: [tcp/1935]
+  other: []

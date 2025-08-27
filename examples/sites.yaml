@@ -1,0 +1,26 @@
+sites:
+  - id: site-nyc
+    name: New York POP
+    lat: 40.7128
+    lon: -74.0060
+    devices: [core1, edge1]
+    synthetic_targets: [1.1.1.1, 8.8.8.8]
+  - id: site-sfo
+    name: San Francisco POP
+    lat: 37.7749
+    lon: -122.4194
+    devices: [core2, edge2]
+    synthetic_targets: [9.9.9.9]
+links:
+  - id: link-nyc-sfo
+    a_site: site-nyc
+    b_site: site-sfo
+    capacity_mbps: 10000
+    # Optional: compute utilization from interface_stats by listing device/interfaces
+    ifaces:
+      a_end:
+        - device: core1
+          interfaces: [TenGigE0/0/0, TenGigE0/0/1]
+      b_end:
+        - device: edge2
+          interfaces: [xe-0/0/0]

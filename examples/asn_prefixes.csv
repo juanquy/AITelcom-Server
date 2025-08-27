@@ -1,0 +1,5 @@
+# prefix,asn,name
+8.8.8.0/24,15169,Google
+1.1.1.0/24,13335,Cloudflare
+3.0.0.0/8,16509,Amazon
+13.64.0.0/11,8075,Microsoft

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Profile – Telcom AI</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 0; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #eee; }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 16px; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .panel { border:1px solid #eee; border-radius:8px; padding:12px; }
+    label { display:block; margin-top:10px; font-weight:600; }
+    input { width:100%; padding:8px; }
+    button { margin-top:12px; padding:8px 12px; }
+    table { width:100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #eee; padding: 6px 8px; text-align:left; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>Telcom AI – Profile</strong></div>
+    <nav>
+      <a href="/console">Console</a> · <a href="/logout">Logout</a>
+    </nav>
+  </header>
+  <div class="wrap">
+    <div class="grid">
+      <div class="panel">
+        <h3>Profile</h3>
+        <form method="post" action="/profile">
+          <label>Display Name</label>
+          <input name="display_name" value="{{ profile.display_name or '' }}" />
+          <label>Timezone</label>
+          <input name="timezone" value="{{ profile.timezone or '' }}" placeholder="e.g., UTC or America/New_York" />
+          <label>Locale</label>
+          <input name="locale" value="{{ profile.locale or '' }}" placeholder="e.g., en_US" />
+          <button type="submit">Save</button>
+        </form>
+      </div>
+      <div class="panel">
+        <h3>Session</h3>
+        <div style="font-size:13px; color:#444; line-height:1.6;">
+          <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
+          <div><strong>Role:</strong> {{ auth_role or 'user' }}</div>
+          <div><strong>Provider:</strong> {{ auth_provider or 'local' }}</div>
+        </div>
+        <h3 style="margin-top:14px;">Recent Activity</h3>
+        <table>
+          <thead><tr><th>Time</th><th>Action</th><th>Target</th></tr></thead>
+          <tbody>
+            {% for e in events %}
+            <tr><td class="ts">{{ e.ts }}</td><td>{{ e.action }}</td><td>{{ e.target or '' }}</td></tr>
+            {% endfor %}
+            {% if not events %}<tr><td colspan="3">No recent activity.</td></tr>{% endif %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <script>
+    (async function(){
+      let loc='en-US', tz='UTC';
+      try { const r=await fetch('/me/profile'); if (r.ok) { const j=await r.json(); loc=j.profile?.locale||loc; tz=j.profile?.timezone||tz; } } catch{}
+      const fmt = (()=>{ try { return new Intl.DateTimeFormat(loc, { timeZone: tz, month:'short', day:'2-digit', hour:'2-digit', minute:'2-digit' }); } catch { return new Intl.DateTimeFormat('en-US'); }})();
+      document.querySelectorAll('td.ts').forEach(td=>{ try { const d=new Date(td.textContent.trim()); if (!isNaN(d)) td.textContent = fmt.format(d); } catch{} });
+    })();
+  </script>
+</body>
+</html>

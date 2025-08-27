@@ -1,7 +1,39 @@
-.PHONY: help compose-up compose-down build run k8s-apply k8s-delete
+.PHONY: help compose-up compose-down build run k8s-apply k8s-delete \
+        lxd-profiles lxd-server lxd-ollama lxd-vllm lxd-postgres lxd-flow \
+        lxd-stt lxd-tts
 
 help:
-	@echo "Targets: compose-up, compose-down, compose-ollama, compose-vllm, compose-db, compose-monitoring, build, build-plugins, run, k8s-apply, k8s-apply-all, k8s-delete"
+	@echo "LXD: lxd-profiles, lxd-server, lxd-ollama, lxd-vllm"
+	@echo "Legacy: compose-up, compose-down, compose-ollama, compose-vllm, compose-db, compose-monitoring, build, build-plugins, run, k8s-apply, k8s-apply-all, k8s-delete"
+
+# LXD-first deployment
+lxd-profiles:
+	bash scripts/lxd/create_profiles.sh
+
+lxd-server:
+	bash scripts/lxd/deploy_server.sh
+
+lxd-ollama:
+	bash scripts/lxd/deploy_ollama.sh
+
+lxd-vllm:
+	bash scripts/lxd/deploy_vllm.sh
+
+lxd-postgres:
+	bash scripts/lxd/deploy_postgres.sh
+
+lxd-flow:
+	SITE_ID?=site-unknown
+	POST_URL?=http://127.0.0.1:8080/ingest/flow
+	bash scripts/lxd/deploy_flow_collector.sh
+
+lxd-stt:
+	STT_MODEL?=small.en
+	STT_COMPUTE?=auto
+	bash scripts/lxd/deploy_stt.sh
+
+lxd-tts:
+	bash scripts/lxd/deploy_tts.sh
 
 compose-up:
 	docker compose -f infra/compose/docker-compose.yml up --build

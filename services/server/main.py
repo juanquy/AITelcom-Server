@@ -20,7 +20,9 @@ from .state import (
 from .settings import load_settings, save_settings, Settings
 from .integrations.sandvine_parser import parse_metrics as parse_sandvine_metrics
 from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import Response
 from fastapi import Request, Form
+from fastapi import WebSocket, WebSocketDisconnect
 from starlette.middleware.sessions import SessionMiddleware
 from .metrics import (
     prometheus_middleware,
@@ -29,6 +31,10 @@ from .metrics import (
     correlation_incidents_total,
     correlation_duration_seconds,
 )
+from .auth import login_user, logout_user, require_admin, is_admin
+from .agent.tools import build_registry
+from .agent.orchestrator import AgentOrchestrator
+import yaml
 
 
 class ChatRequest(BaseModel):
@@ -51,10 +57,12 @@ class CorrelateRequest(BaseModel):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Telcom AI Server", version="0.1.0")
+    app = FastAPI(title="Telcom AI Server", version="0.3.0")
     cookie_secret = os.getenv("UI_COOKIE_SECRET", os.getenv("ADMIN_UI_TOKEN", "changeme-please"))
     app.add_middleware(SessionMiddleware, secret_key=cookie_secret)
     app.middleware("http")(prometheus_middleware)
+    # WS action broadcast set
+    app.state.action_sockets = set()
 
     # LLM configuration from environment (defaults to mock/offline)
     llm_cfg = LLMConfig(
@@ -83,53 +91,202 @@ def create_app() -> FastAPI:
     def healthz() -> Dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/", response_class=HTMLResponse)
+    async def overview_root(request: Request) -> HTMLResponse:
+        from fastapi.templating import Jinja2Templates
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        return templates.TemplateResponse("overview.html", {"request": request})
+
+    @app.get("/overview", response_class=HTMLResponse)
+    async def overview_page(request: Request) -> HTMLResponse:
+        from fastapi.templating import Jinja2Templates
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        return templates.TemplateResponse("overview.html", {"request": request})
+
+    @app.get("/health/summary")
+    async def health_summary() -> Dict[str, Any]:
+        out: Dict[str, Any] = {}
+        # DB
+        try:
+            from .db import get_engine
+            with get_engine().connect() as c:
+                c.exec_driver_sql("SELECT 1")
+            out["db"] = {"ok": True}
+        except Exception as e:
+            out["db"] = {"ok": False, "error": str(e)}
+        # STT
+        stt_url = os.getenv("STT_BASE_URL")
+        if stt_url:
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=3.0) as client:
+                    r = await client.get(stt_url.rstrip("/") + "/health")
+                    out["stt"] = {"ok": r.status_code == 200}
+            except Exception as e:
+                out["stt"] = {"ok": False, "error": str(e)}
+        else:
+            out["stt"] = {"ok": False, "configured": False}
+        # TTS
+        tts_url = os.getenv("TTS_BASE_URL")
+        if tts_url:
+            try:
+                import httpx
+                async with httpx.AsyncClient(timeout=3.0) as client:
+                    r = await client.get(tts_url.rstrip("/") + "/health")
+                    out["tts"] = {"ok": r.status_code == 200}
+            except Exception as e:
+                out["tts"] = {"ok": False, "error": str(e)}
+        else:
+            out["tts"] = {"ok": False, "configured": False}
+        # Flow collector activity: recent rows
+        try:
+            from sqlalchemy import text
+            from .db import get_engine
+            is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+            q = text("SELECT COUNT(*) FROM flow_summary WHERE ts >= {}".format(
+                "datetime('now','-10 minutes')" if is_sqlite else "now() - interval '10 minutes'"
+            ))
+            with get_engine().connect() as c:
+                cnt = int(c.execute(q).scalar() or 0)
+            out["flow"] = {"ok": cnt > 0, "recent": cnt}
+        except Exception as e:
+            out["flow"] = {"ok": False, "error": str(e)}
+        # LLM recent summary
+        try:
+            from sqlalchemy import text
+            from .db import get_engine
+            is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+            q = text("SELECT COUNT(*), AVG(duration_ms) FROM llm_logs WHERE ts >= {}".format(
+                "datetime('now','-60 minutes')" if is_sqlite else "now() - interval '60 minutes'"
+            ))
+            with get_engine().connect() as c:
+                row = c.execute(q).fetchone()
+            out["llm"] = {"count": int(row[0] or 0), "avg_ms": float(row[1] or 0.0)}
+        except Exception:
+            pass
+        return out
+
+    # Background pollers (optional)
+    @app.on_event("startup")
+    async def maybe_start_pollers():
+        import asyncio
+        if os.getenv("ENABLE_POLLERS", "0") not in ("1", "true", "True"):
+            return
+        cfg = os.getenv("DEVICE_CONFIG", os.path.join(os.getcwd(), "data", "devices.yaml"))
+        interval = int(os.getenv("POLL_INTERVAL_SEC", "60"))
+
+        async def loop():
+            from .collectors.poller import run_once
+            while True:
+                try:
+                    await asyncio.to_thread(run_once, cfg)
+                except Exception:
+                    pass
+                await asyncio.sleep(max(10, interval))
+
+        asyncio.create_task(loop())
+
+        # Synthetic pings (optional)
+        if os.getenv("ENABLE_SYNTHETIC", "0") in ("1", "true", "True"):
+            syn_cfg = os.getenv("SYNTHETIC_CONFIG", os.path.join(os.getcwd(), "data", "synthetic.yaml"))
+
+            async def syn_loop():
+                from .collectors.synthetic import run_loop as syn_run
+                await asyncio.to_thread(syn_run, syn_cfg, 30)
+
+            asyncio.create_task(syn_loop())
+
+    # --- ASN registry seed (optional) ---
+    @app.on_event("startup")
+    async def maybe_seed_asn_registry():
+        cfg = os.getenv("ASN_CONFIG", os.path.join(os.getcwd(), "data", "asn.yaml"))
+        if not os.path.isfile(cfg):
+            return
+        try:
+            with open(cfg, "r", encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            entries = data.get("asn", {})
+            if not isinstance(entries, dict):
+                return
+            from sqlalchemy.orm import Session
+            from .db import get_engine, AsnRegistryModel
+            with Session(get_engine()) as s:
+                for k, v in entries.items():
+                    try:
+                        asn = int(k)
+                    except Exception:
+                        continue
+                    name = str(v)
+                    obj = s.get(AsnRegistryModel, asn)
+                    if obj:
+                        obj.name = name
+                    else:
+                        s.add(AsnRegistryModel(asn=asn, name=name))
+                s.commit()
+        except Exception:
+            pass
+
+    # --- App categories + ASN prefix DB (optional) ---
+    @app.on_event("startup")
+    async def load_taxonomies():
+        from .utils.app_categorizer import load_apps_config
+        from .utils.asn_resolver import load_prefix_db
+        apps_cfg = os.getenv("APPS_CONFIG", os.path.join(os.getcwd(), "data", "apps.yaml"))
+        asn_pref = os.getenv("ASN_PREFIXES", os.path.join(os.getcwd(), "data", "asn_prefixes.csv"))
+        load_apps_config(apps_cfg)
+        load_prefix_db(asn_pref)
+
+    def _asn_label(asn: int | None) -> str:
+        if asn is None:
+            return "unknown"
+        try:
+            from sqlalchemy.orm import Session
+            from .db import get_engine, AsnRegistryModel
+            with Session(get_engine()) as s:
+                obj = s.get(AsnRegistryModel, int(asn))
+                if obj and obj.name:
+                    return f"AS{asn} {obj.name}"
+        except Exception:
+            pass
+        return f"AS{asn}"
+
     @app.get("/metrics")
     async def metrics():
         return await metrics_endpoint()
 
+    # Agent orchestrator + tools
+    registry = build_registry({
+        "net_tools": net_tools,
+        "db": {"engine": lambda: __import__(__name__.rsplit(".",1)[0] + ".db", fromlist=["get_engine"]).db.get_engine(), "is_sqlite": lambda: (os.getenv("DATABASE_URL", "").startswith("sqlite"))},
+    })
+    agent = AgentOrchestrator(llm_client=llm, tools_registry=registry)
+
     @app.post("/chat")
     async def chat(req: ChatRequest) -> Dict[str, Any]:
-        system = (
-            "You are a cautious network operations assistant for a telecom. "
-            "Never make changes without explicit approval. Prefer dry-run and "
-            "clearly list risks, validation steps, and rollback."
-        )
-
-        tools = [
-            net_tools.read_device_facts,
-            net_tools.check_interface_status,
-            net_tools.propose_change_plan,
-        ]
-
-        # Simple tool-use shim: if the prompt matches a known intent, run a tool.
-        text = req.input.strip().lower()
-        if text.startswith("facts "):
-            device = text.split(" ", 1)[1]
-            return {"reply": net_tools.read_device_facts(device=device)}
-        if text.startswith("intf "):
-            parts = text.split()
-            if len(parts) < 3:
-                raise HTTPException(status_code=400, detail="Usage: intf <device> <interface>")
-            return {
-                "reply": net_tools.check_interface_status(device=parts[1], interface=parts[2])
-            }
-        if text.startswith("plan "):
-            # example: plan deviceX "shut/no shut Gi0/1"
-            payload = text.split(" ", 1)[1]
-            return {
-                "reply": net_tools.propose_change_plan(target=payload, dry_run=True)
-            }
-
-        # Otherwise, call the LLM backend
-        prompt = f"System: {system}\nUser: {req.input}"
-        reply = await llm.chat(prompt)
-        return {"reply": reply}
+        out = await agent.chat(req.input, meta={"site": (req.metadata or {}).get("site") if req.metadata else None})
+        return out
 
     @app.post("/actions/plan")
     async def plan(req: PlanRequest) -> Dict[str, Any]:
         plan = net_tools.propose_change_plan(
             target=req.intent, context=req.context or {}, dry_run=req.dry_run
         )
+        try:
+            from .db import log_audit
+            # Identify user if available
+            uid = request.session.get("auth_sub") if isinstance(request, Request) else None  # type: ignore
+        except Exception:
+            pass
+        try:
+            from .db import get_user_by_identity
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            if sub and prov:
+                u = get_user_by_identity(sub, prov)
+                if u:
+                    log_audit(u.id, "plan_requested", target=req.intent, metadata={"dry_run": req.dry_run})
+        except Exception:
+            pass
         return {"plan": plan}
 
     @app.post("/correlate")
@@ -209,6 +366,526 @@ def create_app() -> FastAPI:
         metrics = get_recent_sandvine(limit)
         return {"metrics": [m.model_dump() for m in metrics]}
 
+    # --- Auth + UI ---
+
+    # --- Entra ID (OIDC) ---
+    def _oauth():
+        from authlib.integrations.starlette_client import OAuth
+        tenant = os.getenv("ENTRA_TENANT_ID")
+        client_id = os.getenv("ENTRA_CLIENT_ID")
+        client_secret = os.getenv("ENTRA_CLIENT_SECRET")
+        if not tenant or not client_id or not client_secret:
+            return None
+        oauth = OAuth()
+        discovery = f"https://login.microsoftonline.com/{tenant}/v2.0/.well-known/openid-configuration"
+        oauth.register(
+            name="entra",
+            server_metadata_url=discovery,
+            client_id=client_id,
+            client_secret=client_secret,
+            client_kwargs={"scope": "openid email profile"},
+        )
+        return oauth
+
+    @app.get("/auth/entra/login")
+    async def entra_login(request: Request):
+        oauth = _oauth()
+        if not oauth:
+            raise HTTPException(status_code=400, detail="Entra ID not configured")
+        redirect_uri = os.getenv("ENTRA_REDIRECT_URI", request.url_for("entra_callback"))
+        return await oauth.entra.authorize_redirect(request, redirect_uri)
+
+    @app.get("/auth/entra/callback")
+    async def entra_callback(request: Request):
+        oauth = _oauth()
+        if not oauth:
+            raise HTTPException(status_code=400, detail="Entra ID not configured")
+        token = await oauth.entra.authorize_access_token(request)
+        claims = token.get("userinfo") or token.get("id_token_claims") or {}
+        email = claims.get("email") or claims.get("preferred_username") or claims.get("upn") or claims.get("name")
+        request.session["auth_user"] = email or "entra-user"
+        request.session["auth_sub"] = claims.get("sub") or email or "entra-user"
+        # Determine role by groups first (if present), else fallback to emails
+        grp_claim = claims.get("groups") or []
+        try:
+            groups = [g.strip() for g in (grp_claim if isinstance(grp_claim, list) else [grp_claim]) if g]
+        except Exception:
+            groups = []
+        admin_g = [g.strip() for g in os.getenv("ENTRA_ADMIN_GROUP_IDS", "").split(",") if g.strip()]
+        user_g = [g.strip() for g in os.getenv("ENTRA_USER_GROUP_IDS", "").split(",") if g.strip()]
+        role = None
+        if groups and admin_g and any(g in admin_g for g in groups):
+            role = "admin"
+        elif groups and user_g and any(g in user_g for g in groups):
+            role = "user"
+        if role is None:
+            admins = [e.strip().lower() for e in (os.getenv("ENTRA_ADMIN_EMAILS", "").split(",") if os.getenv("ENTRA_ADMIN_EMAILS") else [])]
+            role = "admin" if email and email.lower() in admins else "user"
+        request.session["auth_role"] = role
+        request.session["auth_provider"] = "entra"
+        # Upsert user in DB and log audit
+        try:
+            from .db import upsert_user, log_audit
+            uid = upsert_user(subject=request.session.get("auth_sub"), provider="entra", email=email, role=role)
+            log_audit(uid, "login", target="entra")
+        except Exception:
+            pass
+            return RedirectResponse(url="/overview", status_code=303)
+
+    @app.get("/login", response_class=HTMLResponse)
+    async def login_page(request: Request) -> HTMLResponse:
+        from fastapi.templating import Jinja2Templates
+
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        return templates.TemplateResponse("login.html", {"request": request, "error": request.query_params.get("error"), "entra_enabled": bool(os.getenv("ENTRA_TENANT_ID") and os.getenv("ENTRA_CLIENT_ID") and os.getenv("ENTRA_CLIENT_SECRET"))})
+
+    @app.post("/login")
+    async def login(request: Request, username: str = Form(""), password: str = Form("")) -> RedirectResponse:
+        try:
+            login_user(request, username, password)
+            request.session["auth_provider"] = "local"
+            request.session["auth_sub"] = username
+            # Upsert user row and log audit
+            try:
+                from .db import upsert_user, log_audit
+                role = request.session.get("auth_role", "user")
+                uid = upsert_user(subject=username, provider="local", email=username, role=role)
+                log_audit(uid, "login", target="local")
+            except Exception:
+                pass
+            return RedirectResponse(url="/overview", status_code=303)
+        except HTTPException:
+            return RedirectResponse(url="/login?error=1", status_code=303)
+
+    @app.get("/logout")
+    async def logout(request: Request) -> RedirectResponse:
+        try:
+            from .db import get_user_by_identity, log_audit
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            if sub and prov:
+                u = get_user_by_identity(sub, prov)
+                if u:
+                    log_audit(u.id, "logout")
+        except Exception:
+            pass
+        logout_user(request)
+        return RedirectResponse(url="/login", status_code=303)
+
+    @app.get("/console", response_class=HTMLResponse)
+    async def console(request: Request) -> HTMLResponse:
+        from fastapi.templating import Jinja2Templates
+
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        return templates.TemplateResponse(
+            "console.html",
+            {
+                "request": request,
+                "is_admin": is_admin(request),
+                "auth_user": request.session.get("auth_user"),
+                "auth_role": request.session.get("auth_role"),
+                "auth_provider": request.session.get("auth_provider", "local"),
+            },
+        )
+
+    # --- Me (profile + preferences + audit) ---
+    def _current_user_id() -> int | None:
+        try:
+            sub = request.session.get("auth_sub")  # type: ignore
+            prov = request.session.get("auth_provider")  # type: ignore
+            if not sub or not prov:
+                return None
+            from .db import get_user_by_identity
+            u = get_user_by_identity(subject=sub, provider=prov)
+            return u.id if u else None
+        except Exception:
+            return None
+
+    @app.get("/me/preferences")
+    async def me_preferences(request: Request) -> Dict[str, Any]:
+        from .db import get_or_create_prefs
+        uid = _current_user_id()
+        if not uid:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        return {"prefs": get_or_create_prefs(uid)}
+
+    @app.put("/me/preferences")
+    async def me_preferences_put(request: Request, prefs: Dict[str, Any]) -> Dict[str, Any]:
+        from .db import set_preferences, log_audit
+        uid = _current_user_id()
+        if not uid:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        out = set_preferences(uid, prefs)
+        try:
+            log_audit(uid, "prefs_update", target="/me/preferences", metadata=prefs)
+        except Exception:
+            pass
+        return {"prefs": out}
+
+    @app.get("/me/profile")
+    async def me_profile(request: Request) -> Dict[str, Any]:
+        from .db import get_or_create_profile, get_user_by_identity
+        uid = _current_user_id()
+        if not uid:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        prof = get_or_create_profile(uid)
+        return {"profile": prof}
+
+    @app.put("/me/profile")
+    async def me_profile_put(request: Request, profile: Dict[str, Any]) -> Dict[str, Any]:
+        from .db import update_profile, log_audit
+        uid = _current_user_id()
+        if not uid:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        out = update_profile(uid, profile)
+        try:
+            log_audit(uid, "profile_update", target="/me/profile", metadata=profile)
+        except Exception:
+            pass
+        return {"profile": out}
+
+    @app.get("/me/audit")
+    async def me_audit(request: Request, limit: int = 50) -> Dict[str, Any]:
+        from sqlalchemy import text
+        from .db import get_engine
+        uid = _current_user_id()
+        if not uid:
+            raise HTTPException(status_code=401, detail="Not authenticated")
+        q = text(
+            "SELECT ts, action, target FROM audit_events WHERE user_id = :uid ORDER BY ts DESC LIMIT :lim"
+        )
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"uid": uid, "lim": limit}).fetchall()
+        return {"events": [{"ts": str(r[0]), "action": r[1], "target": r[2]} for r in rows]}
+
+    # --- Admin views (users, audit) ---
+    @app.get("/admin/users", response_class=HTMLResponse)
+    async def admin_users(request: Request, q: str | None = None, role: str | None = None, provider: str | None = None, page: int = 1, page_size: int = 50) -> HTMLResponse:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="Admin required")
+        from sqlalchemy import text
+        from fastapi.templating import Jinja2Templates
+        page = max(1, int(page))
+        page_size = max(10, min(int(page_size), 200))
+        off = (page - 1) * page_size
+        where = ["1=1"]
+        params: Dict[str, Any] = {}
+        if q:
+            where.append("(email ILIKE :q OR subject ILIKE :q)")
+            params["q"] = f"%{q}%"
+        if role:
+            where.append("role = :role")
+            params["role"] = role
+        if provider:
+            where.append("provider = :provider")
+            params["provider"] = provider
+        count_sql = text("SELECT COUNT(*) FROM users WHERE " + " AND ".join(where))
+        sql = text(
+            "SELECT id, email, subject, provider, role, last_login_at FROM users WHERE "
+            + " AND ".join(where)
+            + " ORDER BY (last_login_at IS NULL), last_login_at DESC, id DESC LIMIT :lim OFFSET :off"
+        )
+        params_pag = {**params, "lim": page_size, "off": off}
+        from .db import get_engine
+        with get_engine().connect() as c:
+            total = int(c.execute(count_sql, params).scalar() or 0)
+            rows = c.execute(sql, params_pag).fetchall()
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        has_prev = page > 1
+        has_next = off + len(rows) < total
+        return templates.TemplateResponse("admin_users.html", {"request": request, "rows": rows, "q": q or "", "role": role or "", "provider": provider or "", "page": page, "page_size": page_size, "has_prev": has_prev, "has_next": has_next, "total": total})
+
+    @app.post("/admin/users/role")
+    async def admin_users_role(request: Request, user_id: int = Form(...), role: str = Form(...)) -> RedirectResponse:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="Admin required")
+        from sqlalchemy import text
+        from .db import get_engine, log_audit
+        if role not in ("admin", "user"):
+            raise HTTPException(status_code=400, detail="Invalid role")
+        with get_engine().connect() as c:
+            c.execute(text("UPDATE users SET role = :r WHERE id = :id"), {"r": role, "id": user_id})
+            c.commit()
+        try:
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            from .db import get_user_by_identity
+            u = get_user_by_identity(sub, prov) if sub and prov else None
+            log_audit(u.id if u else None, "role_change", target=str(user_id), metadata={"role": role})
+        except Exception:
+            pass
+        return RedirectResponse(url="/admin/users", status_code=303)
+
+    @app.get("/admin/users.csv")
+    async def admin_users_csv(request: Request, q: str | None = None, role: str | None = None, provider: str | None = None, page: int = 1, page_size: int = 200, all: int = 0) -> Response:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="Admin required")
+        from sqlalchemy import text
+        page = max(1, int(page))
+        page_size = max(10, min(int(page_size), 10000))
+        off = (page - 1) * page_size
+        where = ["1=1"]
+        params: Dict[str, Any] = {"lim": page_size, "off": off}
+        if q:
+            where.append("(email ILIKE :q OR subject ILIKE :q)")
+            params["q"] = f"%{q}%"
+        if role:
+            where.append("role = :role")
+            params["role"] = role
+        if provider:
+            where.append("provider = :provider")
+            params["provider"] = provider
+        if all:
+            sql = text(
+                "SELECT id, email, subject, provider, role, last_login_at FROM users WHERE "
+                + " AND ".join(where)
+                + " ORDER BY (last_login_at IS NULL), last_login_at DESC, id DESC"
+            )
+        else:
+            sql = text(
+                "SELECT id, email, subject, provider, role, last_login_at FROM users WHERE "
+                + " AND ".join(where)
+                + " ORDER BY (last_login_at IS NULL), last_login_at DESC, id DESC LIMIT :lim OFFSET :off"
+            )
+        from .db import get_engine
+        import csv, io
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["id","email","subject","provider","role","last_login_at"])
+        with get_engine().connect() as c:
+            for r in c.execute(sql, params):
+                writer.writerow([r[0], r[1] or "", r[2], r[3], r[4], r[5]])
+        return Response(content=buf.getvalue(), media_type="text/csv")
+
+    @app.get("/admin/audit.csv")
+    async def admin_audit_csv(request: Request, q: str | None = None, action: str | None = None, page: int = 1, page_size: int = 1000, all: int = 0) -> Response:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="Admin required")
+        from sqlalchemy import text
+        page = max(1, int(page))
+        page_size = max(50, min(int(page_size), 10000))
+        off = (page - 1) * page_size
+        where = ["1=1"]
+        params: Dict[str, Any] = {"lim": page_size, "off": off}
+        if action:
+            where.append("action = :action")
+            params["action"] = action
+        if q:
+            where.append("user_id IN (SELECT id FROM users WHERE email ILIKE :q OR subject ILIKE :q)")
+            params["q"] = f"%{q}%"
+        if all:
+            sql = text("SELECT ts, user_id, action, target FROM audit_events WHERE " + " AND ".join(where) + " ORDER BY ts DESC")
+        else:
+            sql = text("SELECT ts, user_id, action, target FROM audit_events WHERE " + " AND ".join(where) + " ORDER BY ts DESC LIMIT :lim OFFSET :off")
+        from .db import get_engine
+        import csv, io
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["ts","user_id","action","target"])
+        with get_engine().connect() as c:
+            for r in c.execute(sql, params):
+                writer.writerow([r[0], r[1], r[2], r[3] or ""])
+        return Response(content=buf.getvalue(), media_type="text/csv")
+
+    @app.get("/admin/audit", response_class=HTMLResponse)
+    async def admin_audit(request: Request, q: str | None = None, action: str | None = None, page: int = 1, page_size: int = 200) -> HTMLResponse:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="Admin required")
+        from sqlalchemy import text
+        from fastapi.templating import Jinja2Templates
+        page = max(1, int(page))
+        page_size = max(50, min(int(page_size), 1000))
+        off = (page - 1) * page_size
+        where = ["1=1"]
+        params: Dict[str, Any] = {}
+        if action:
+            where.append("action = :action")
+            params["action"] = action
+        if q:
+            where.append("user_id IN (SELECT id FROM users WHERE email ILIKE :q OR subject ILIKE :q)")
+            params["q"] = f"%{q}%"
+        count_sql = text("SELECT COUNT(*) FROM audit_events WHERE " + " AND ".join(where))
+        sql = text("SELECT ts, user_id, action, target FROM audit_events WHERE " + " AND ".join(where) + " ORDER BY ts DESC LIMIT :lim OFFSET :off")
+        from .db import get_engine
+        with get_engine().connect() as c:
+            total = int(c.execute(count_sql, params).scalar() or 0)
+            rows = c.execute(sql, {**params, "lim": page_size, "off": off}).fetchall()
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        has_prev = page > 1
+        has_next = off + len(rows) < total
+        return templates.TemplateResponse("admin_audit.html", {"request": request, "rows": rows, "q": q or "", "action": action or "", "page": page, "page_size": page_size, "has_prev": has_prev, "has_next": has_next, "total": total})
+
+    # --- WebSocket: streaming chat ---
+    @app.websocket("/ws/chat")
+    async def ws_chat(ws: WebSocket):
+        await ws.accept()
+        try:
+            data = await ws.receive_json()
+            text = (data.get("input") or "").strip()
+            if not text:
+                await ws.send_json({"error": "empty input"})
+                await ws.close()
+                return
+            meta = {"site": data.get("site") or (data.get("context") or {}).get("site")}
+            async for ev in agent.stream_chat(text, meta=meta):
+                # Attach session user to pending actions if any
+                if ev.get("approval_required") and ev.get("action_id"):
+                    try:
+                        from .db import get_user_by_identity
+                        sub = ws.cookies.get("session")  # not reliable; skip
+                    except Exception:
+                        pass
+                await ws.send_json(ev)
+        except WebSocketDisconnect:
+            return
+        except Exception as e:
+            await ws.send_json({"error": str(e)})
+        finally:
+            await ws.close()
+
+    # Approvals
+    @app.post("/actions/approve")
+    async def approve_action(request: Request, action_id: int = Form(...), approve: int = Form(...)) -> Dict[str, Any]:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="Admin required")
+        from .db import approve_pending_action, execute_pending_action, get_pending_action, log_audit
+        out = approve_pending_action(action_id, approved=bool(approve), result=None)
+        # Broadcast approved state before execution
+        try:
+            await _broadcast_action(app, {"event": "action_update", "action": out})
+        except Exception:
+            pass
+        # On approve, execute the action via the act tool handler
+        if bool(approve):
+            try:
+                pa = get_pending_action(action_id)
+                if not pa:
+                    raise ValueError("pending action not found")
+                tool_name = pa["tool"]
+                params = pa["params"] or {}
+                tool = registry.get(tool_name)
+                if not tool:
+                    raise ValueError("tool not registered")
+                result = tool.handler(**params)
+                out = execute_pending_action(action_id, result=result)
+            except Exception as e:
+                out = {"id": action_id, "status": "error", "error": str(e)}
+        # Broadcast update to action sockets
+        try:
+            payload = {"event": "action_update", "action": out}
+            await _broadcast_action(app, payload)
+        except Exception:
+            pass
+        try:
+            from .db import get_user_by_identity
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            u = get_user_by_identity(sub, prov) if sub and prov else None
+            log_audit(u.id if u else None, "approve_action", target=str(action_id), metadata={"approved": bool(approve), "status": out.get("status")})
+        except Exception:
+            pass
+        return out
+
+    @app.post("/actions/retry")
+    async def retry_action(request: Request, action_id: int = Form(...)) -> Dict[str, Any]:
+        if not is_admin(request):
+            raise HTTPException(status_code=403, detail="Admin required")
+        from .db import get_pending_action, execute_pending_action, log_audit
+        pa = get_pending_action(action_id)
+        if not pa:
+            raise HTTPException(status_code=404, detail="Not found")
+        if pa["status"] not in ("approved", "error"):
+            raise HTTPException(status_code=400, detail="Only approved/error actions can be retried")
+        tool = registry.get(pa["tool"]) if pa.get("tool") else None
+        if not tool:
+            raise HTTPException(status_code=400, detail="Tool not registered")
+        # Broadcast execution started
+        try:
+            await _broadcast_action(app, {"event": "action_update", "action": {"id": action_id, "status": "executing"}})
+        except Exception:
+            pass
+        result = tool.handler(**(pa.get("params") or {}))
+        out = execute_pending_action(action_id, result=result)
+        try:
+            from .db import get_user_by_identity
+            sub = request.session.get("auth_sub"); prov = request.session.get("auth_provider")
+            u = get_user_by_identity(sub, prov) if sub and prov else None
+            log_audit(u.id if u else None, "retry_action", target=str(action_id), metadata={"status": out.get("status")})
+        except Exception: pass
+        try:
+            await _broadcast_action(app, {"event": "action_update", "action": out})
+        except Exception: pass
+        return out
+
+    @app.websocket("/ws/actions")
+    async def ws_actions(ws: WebSocket):
+        await ws.accept()
+        app.state.action_sockets.add(ws)
+        try:
+            while True:
+                # keepalive; not expecting client messages
+                await ws.receive_text()
+        except Exception:
+            pass
+        finally:
+            try:
+                app.state.action_sockets.discard(ws)
+            except Exception:
+                pass
+
+    async def _broadcast_action(app: FastAPI, payload: Dict[str, Any]):
+        dead = []
+        for sock in list(app.state.action_sockets):
+            try:
+                await sock.send_json(payload)
+            except Exception:
+                dead.append(sock)
+        for sock in dead:
+            try:
+                app.state.action_sockets.discard(sock)
+            except Exception:
+                pass
+
+    @app.get("/actions/pending")
+    async def pending_actions(status: str | None = None, limit: int = 100) -> Dict[str, Any]:
+        from .db import list_pending_actions
+        items = list_pending_actions(status=status, limit=min(max(limit, 1), 1000))
+        return {"items": items}
+
+    # --- STT forwarder ---
+    @app.post("/stt")
+    async def stt_endpoint(request: Request) -> Dict[str, Any]:
+        stt_url = os.getenv("STT_BASE_URL")
+        if not stt_url:
+            raise HTTPException(status_code=501, detail="STT not configured")
+        form = await request.form()
+        file = form.get("audio")
+        if not file:
+            raise HTTPException(status_code=400, detail="Missing 'audio' file")
+        filename = getattr(file, "filename", "audio.webm")
+        content = await file.read()
+        # Forward as multipart to external STT service at /stt
+        import httpx
+        stt_endpoint = stt_url.rstrip("/") + "/stt"
+        files = {"audio": (filename, content, "application/octet-stream")}
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(stt_endpoint, files=files)
+            resp.raise_for_status()
+            data = resp.json()
+        return data
+
+    @app.post("/tts")
+    async def tts_endpoint(payload: Dict[str, Any]) -> Response:
+        tts_url = os.getenv("TTS_BASE_URL")
+        if not tts_url:
+            raise HTTPException(status_code=501, detail="TTS not configured")
+        import httpx
+        tts_endpoint = tts_url.rstrip("/") + "/tts"
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            resp = await client.post(tts_endpoint, json=payload)
+            resp.raise_for_status()
+            return Response(content=resp.content, media_type=resp.headers.get("content-type", "audio/wav"))
+
     # --- Minimal Web UI for settings ---
     @app.get("/ui", response_class=HTMLResponse)
     async def ui(request: Request) -> HTMLResponse:
@@ -245,12 +922,13 @@ def create_app() -> FastAPI:
         s_latency: str = Form("latency_ms"),
         s_loss: str = Form("packet_loss"),
     ) -> RedirectResponse:
-        # Verify admin token
-        if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-            settings.admin_ui_token,
-            os.getenv("ADMIN_UI_TOKEN"),
-        ):
-            raise HTTPException(status_code=401, detail="Invalid admin token")
+        # Verify admin session or admin token for backward compatibility
+        if not is_admin(request):
+            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
+                settings.admin_ui_token,
+                os.getenv("ADMIN_UI_TOKEN"),
+            ):
+                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
         settings.zabbix_token = zabbix_token
         settings.sandvine_token = sandvine_token
         settings.zabbix_mapping.device_id = z_device_id
@@ -266,15 +944,85 @@ def create_app() -> FastAPI:
         settings.sandvine_mapping.latency_ms = s_latency
         settings.sandvine_mapping.packet_loss = s_loss
         save_settings(settings)
+        try:
+            from .db import get_user_by_identity, log_audit
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            if sub and prov:
+                u = get_user_by_identity(sub, prov)
+                if u:
+                    log_audit(u.id, "settings_save", target="/ui/save")
+        except Exception:
+            pass
         return RedirectResponse(url="/ui", status_code=303)
+
+    # --- Profile HTML UI ---
+    @app.get("/profile", response_class=HTMLResponse)
+    async def profile_page(request: Request) -> HTMLResponse:
+        from fastapi.templating import Jinja2Templates
+        from .db import get_or_create_profile
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        # Resolve user id
+        uid = None
+        prof = {"display_name": None, "timezone": None, "locale": None}
+        events = []
+        try:
+            from .db import get_user_by_identity
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            if sub and prov:
+                u = get_user_by_identity(sub, prov)
+                if u:
+                    uid = u.id
+                    prof = get_or_create_profile(uid)
+        except Exception:
+            pass
+        # Load audit events
+        try:
+            from sqlalchemy import text
+            from .db import get_engine
+            if uid:
+                q = text("SELECT ts, action, target FROM audit_events WHERE user_id = :uid ORDER BY ts DESC LIMIT 20")
+                with get_engine().connect() as c:
+                    rows = c.execute(q, {"uid": uid}).fetchall()
+                events = [{"ts": str(r[0]), "action": r[1], "target": r[2]} for r in rows]
+        except Exception:
+            pass
+        return templates.TemplateResponse(
+            "profile.html",
+            {
+                "request": request,
+                "profile": prof,
+                "events": events,
+                "auth_user": request.session.get("auth_user"),
+                "auth_role": request.session.get("auth_role"),
+                "auth_provider": request.session.get("auth_provider", "local"),
+            },
+        )
+
+    @app.post("/profile")
+    async def profile_save(request: Request, display_name: str = Form(""), timezone: str = Form(""), locale: str = Form("")) -> RedirectResponse:
+        try:
+            from .db import get_user_by_identity, update_profile, log_audit
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            if sub and prov:
+                u = get_user_by_identity(sub, prov)
+                if u:
+                    update_profile(u.id, {"display_name": display_name or None, "timezone": timezone or None, "locale": locale or None})
+                    log_audit(u.id, "profile_update", target="/profile")
+        except Exception:
+            pass
+        return RedirectResponse(url="/profile", status_code=303)
 
     @app.post("/ui/test/zabbix")
     async def ui_test_zabbix(request: Request, admin_token: str = Form(""), payload: str = Form("")) -> RedirectResponse:
-        if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-            settings.admin_ui_token,
-            os.getenv("ADMIN_UI_TOKEN"),
-        ):
-            raise HTTPException(status_code=401, detail="Invalid admin token")
+        if not is_admin(request):
+            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
+                settings.admin_ui_token,
+                os.getenv("ADMIN_UI_TOKEN"),
+            ):
+                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
         import json
         try:
             data = json.loads(payload)
@@ -286,11 +1034,12 @@ def create_app() -> FastAPI:
 
     @app.post("/ui/test/sandvine")
     async def ui_test_sandvine(request: Request, admin_token: str = Form(""), payload: str = Form("")) -> RedirectResponse:
-        if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-            settings.admin_ui_token,
-            os.getenv("ADMIN_UI_TOKEN"),
-        ):
-            raise HTTPException(status_code=401, detail="Invalid admin token")
+        if not is_admin(request):
+            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
+                settings.admin_ui_token,
+                os.getenv("ADMIN_UI_TOKEN"),
+            ):
+                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
         import json
         try:
             data = json.loads(payload)
@@ -302,11 +1051,729 @@ def create_app() -> FastAPI:
 
     @app.post("/ui/correlate")
     async def ui_correlate(request: Request, admin_token: str = Form(""), site_map: str = Form("{}"), window_sec: int = Form(300)) -> RedirectResponse:
-        if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-            settings.admin_ui_token,
-            os.getenv("ADMIN_UI_TOKEN"),
-        ):
-            raise HTTPException(status_code=401, detail="Invalid admin token")
+        if not is_admin(request):
+            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
+                settings.admin_ui_token,
+                os.getenv("ADMIN_UI_TOKEN"),
+            ):
+                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
+
+    # --- Charts API (initial) ---
+    @app.get("/charts/traffic")
+    async def charts_traffic(site: str | None = None, window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"series": []}
+        # Use raw SQL for portability (SQLite/Postgres)
+        q = text(
+            """
+            SELECT strftime('%Y-%m-%dT%H:%M:00', ts) AS bucket,
+                   SUM(traffic_bps) AS traffic_bps
+            FROM sandvine_metrics
+            WHERE ts >= datetime('now', :neg)
+            GROUP BY bucket
+            ORDER BY bucket
+            """
+        ) if os.getenv("DATABASE_URL", "").startswith("sqlite") else text(
+            """
+            SELECT to_char(date_trunc('minute', ts), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
+                   SUM(traffic_bps) AS traffic_bps
+            FROM sandvine_metrics
+            WHERE ts >= now() - (:mins || ' minutes')::interval
+            GROUP BY 1
+            ORDER BY 1
+            """
+        )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        data = [[r[0], float(r[1])] for r in rows]
+        return {"series": [{"name": "aggregate", "data": data}]}
+
+    @app.get("/charts/llm/throughput")
+    async def charts_llm_throughput(window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"series": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT strftime('%Y-%m-%dT%H:%M:00', ts) AS bucket, COUNT(*)
+                FROM llm_logs
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY bucket
+                ORDER BY bucket
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT to_char(date_trunc('minute', ts), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket, COUNT(*)
+                FROM llm_logs
+                WHERE ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1
+                ORDER BY 1
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        data = [[r[0], int(r[1] or 0)] for r in rows]
+        return {"series": [{"name": "requests/min", "data": data}]}
+
+    @app.get("/charts/llm/latency")
+    async def charts_llm_latency(window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"series": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT strftime('%Y-%m-%dT%H:%M:00', ts) AS bucket, AVG(duration_ms)
+                FROM llm_logs
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY bucket
+                ORDER BY bucket
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT to_char(date_trunc('minute', ts), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket, AVG(duration_ms)
+                FROM llm_logs
+                WHERE ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1
+                ORDER BY 1
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        data = [[r[0], float(r[1] or 0.0)] for r in rows]
+        return {"series": [{"name": "avg_latency_ms", "data": data}]}
+
+    @app.get("/charts/alarms")
+    async def charts_alarms(window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"series": []}
+        q = text(
+            """
+            SELECT severity, COUNT(*)
+            FROM zabbix_events
+            WHERE ts >= datetime('now', :neg)
+            GROUP BY severity
+            ORDER BY COUNT(*) DESC
+            """
+        ) if os.getenv("DATABASE_URL", "").startswith("sqlite") else text(
+            """
+            SELECT severity, COUNT(*)
+            FROM zabbix_events
+            WHERE ts >= now() - (:mins || ' minutes')::interval
+            GROUP BY severity
+            ORDER BY COUNT(*) DESC
+            """
+        )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        data = {str(r[0]): int(r[1]) for r in rows}
+        return {"bars": data}
+
+    @app.get("/charts/latency")
+    async def charts_latency(site: str | None = None, window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"series": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT strftime('%Y-%m-%dT%H:%M:00', ts) AS bucket,
+                       AVG(latency_ms) AS p50,
+                       MAX(latency_ms) FILTER (WHERE 1) AS p95
+                FROM sandvine_metrics
+                WHERE ts >= datetime('now', :neg) AND latency_ms IS NOT NULL
+                GROUP BY bucket
+                ORDER BY bucket
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT to_char(date_trunc('minute', ts), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
+                       percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50,
+                       percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95
+                FROM sandvine_metrics
+                WHERE ts >= now() - (:mins || ' minutes')::interval AND latency_ms IS NOT NULL
+                GROUP BY 1
+                ORDER BY 1
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        p50 = [[r[0], float(r[1] or 0)] for r in rows]
+        p95 = [[r[0], float(r[2] or 0)] for r in rows]
+        return {"series": [{"name": "p50", "data": p50}, {"name": "p95", "data": p95}]}
+
+    @app.get("/charts/interfaces/top")
+    async def charts_interfaces_top(window_minutes: int = 60, limit: int = 10) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"rows": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT device_id || ' ' || if_name AS iface,
+                       AVG(in_bps + out_bps) AS avg_bps
+                FROM interface_stats
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY iface
+                ORDER BY avg_bps DESC
+                LIMIT :limit
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT device_id || ' ' || if_name AS iface,
+                       AVG(in_bps + out_bps) AS avg_bps
+                FROM interface_stats
+                WHERE ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1
+                ORDER BY 2 DESC
+                LIMIT :limit
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes, "limit": limit}).fetchall()
+        return {"rows": [{"iface": r[0], "avg_bps": float(r[1] or 0)} for r in rows]}
+
+    @app.get("/charts/interfaces/errors_discards")
+    async def charts_errors_discards(window_minutes: int = 60, limit: int = 10) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"rows": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT device_id || ' ' || if_name AS iface,
+                       AVG(in_err + out_err + in_disc + out_disc) AS err_disc
+                FROM interface_stats
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY iface
+                ORDER BY err_disc DESC
+                LIMIT :limit
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT device_id || ' ' || if_name AS iface,
+                       AVG(in_err + out_err + in_disc + out_disc) AS err_disc
+                FROM interface_stats
+                WHERE ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1
+                ORDER BY 2 DESC
+                LIMIT :limit
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes, "limit": limit}).fetchall()
+        return {"rows": [{"iface": r[0], "err_disc": float(r[1] or 0)} for r in rows]}
+
+    @app.get("/charts/availability")
+    async def charts_availability(window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"rows": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT target,
+                       SUM(CASE WHEN status='up' THEN 1 ELSE 0 END)*100.0/COUNT(*) AS up_pct
+                FROM synthetic
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY target
+                ORDER BY up_pct ASC
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT target,
+                       SUM(CASE WHEN status='up' THEN 1 ELSE 0 END)*100.0/COUNT(*) AS up_pct
+                FROM synthetic
+                WHERE ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1
+                ORDER BY 2 ASC
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        return {"rows": [{"target": r[0], "up_pct": float(r[1] or 0)} for r in rows]}
+
+    @app.get("/charts/availability/heatmap")
+    async def charts_availability_heatmap(window_hours: int = 24) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"sites": [], "matrix": [], "hours": []}
+        sites_cfg = os.getenv("SITES_CONFIG", os.path.join(os.getcwd(), "data", "sites.yaml"))
+        try:
+            with open(sites_cfg, "r", encoding="utf-8") as f:
+                sites_yaml = yaml.safe_load(f) or {}
+        except FileNotFoundError:
+            sites_yaml = {"sites": []}
+        sites = sites_yaml.get("sites", [])
+        site_targets = {s.get("id"): set(s.get("synthetic_targets", [])) for s in sites}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT target, strftime('%Y-%m-%dT%H:00:00', ts) AS bucket,
+                       SUM(CASE WHEN status='up' THEN 1 ELSE 0 END)*100.0/COUNT(*) AS up_pct
+                FROM synthetic
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY target, bucket
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT target, to_char(date_trunc('hour', ts), 'YYYY-MM-DD"T"HH24:00:00') AS bucket,
+                       SUM(CASE WHEN status='up' THEN 1 ELSE 0 END)*100.0/COUNT(*) AS up_pct
+                FROM synthetic
+                WHERE ts >= now() - (:hours || ' hours')::interval
+                GROUP BY 1, 2
+                """
+            )
+        neg = f"-{window_hours} hours"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "hours": window_hours}).fetchall()
+        # Build per-site per-hour matrix
+        buckets = sorted({r[1] for r in rows})
+        site_ids = [s.get("id") for s in sites]
+        # Map target->site
+        t2s = {}
+        for sid, targets in site_targets.items():
+            for t in targets:
+                t2s.setdefault(t, set()).add(sid)
+        # Aggregate rows to site/hour
+        site_hour = { (sid, b): [] for sid in site_ids for b in buckets }
+        for target, b, up in rows:
+            for sid in t2s.get(str(target), []) | t2s.get(target, set()):
+                site_hour.setdefault((sid, b), []).append(float(up or 0))
+        # Compute average per site-hour
+        matrix = []
+        for sid in site_ids:
+            row = []
+            for b in buckets:
+                vals = site_hour.get((sid, b), [])
+                row.append(sum(vals)/len(vals) if vals else None)
+            matrix.append(row)
+        return {"sites": site_ids, "hours": buckets, "matrix": matrix}
+
+    # --- Flow ingest + charts ---
+    @app.post("/ingest/flow")
+    async def ingest_flow(payload: Any, x_token: str | None = Header(default=None)) -> Dict[str, Any]:
+        # Optional token reuse from Sandvine
+        secret = settings.sandvine_token or os.getenv("SANDVINE_INGEST_TOKEN")
+        if secret and x_token != secret:
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        if not isinstance(payload, list):
+            raise HTTPException(status_code=400, detail="Expected array of flow summaries")
+        from datetime import datetime
+        from .db import get_engine, FlowSummaryModel
+        from sqlalchemy.orm import Session
+        count = 0
+        engine = get_engine()
+        from .utils.asn_resolver import ip_to_asn
+        from .utils.app_categorizer import app_to_category
+        with Session(engine) as s:
+            for it in payload:
+                try:
+                    ts = it.get("ts")
+                    # Resolve ASNs from IPs if missing and mapping available
+                    src_asn = it.get("src_asn")
+                    dst_asn = it.get("dst_asn")
+                    if (src_asn is None or dst_asn is None) and (it.get("src_ip") or it.get("dst_ip")):
+                        if src_asn is None and it.get("src_ip"):
+                            r = ip_to_asn(str(it.get("src_ip")))
+                            if r: src_asn = r[0]
+                        if dst_asn is None and it.get("dst_ip"):
+                            r = ip_to_asn(str(it.get("dst_ip")))
+                            if r: dst_asn = r[0]
+                    # Normalize app string and allow categorization
+                    app = it.get("app")
+                    if isinstance(app, str):
+                        app = app.lower().strip()
+                    s.add(FlowSummaryModel(
+                        ts=datetime.fromisoformat(ts) if isinstance(ts, str) else ts,
+                        site_id=it.get("site_id"),
+                        src_asn=src_asn,
+                        dst_asn=dst_asn,
+                        app=app,
+                        bytes=float(it.get("bytes", 0)),
+                        packets=float(it.get("packets", 0)) if it.get("packets") is not None else None,
+                        direction=it.get("direction"),
+                    ))
+                    count += 1
+                except Exception:
+                    continue
+            s.commit()
+        return {"accepted": count}
+
+    @app.get("/charts/flow/top_apps")
+    async def charts_flow_top_apps(window_minutes: int = 60, limit: int = 10, direction: str = "all", site: str | None = None, group_by: str = "category") -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"rows": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        base = "FROM flow_summary WHERE ts >= {} AND app IS NOT NULL".format(
+            "datetime('now', :neg)" if is_sqlite else "now() - (:mins || ' minutes')::interval"
+        )
+        if site:
+            base += " AND site_id = :site"
+        if direction != "all":
+            base += " AND direction = :direction"
+        sel = (
+            "SELECT app, SUM(bytes) AS bytes " + base + " GROUP BY app ORDER BY bytes DESC LIMIT :limit"
+        )
+        q = text(sel)
+        mins = -window_minutes
+        params = {"neg": f"{mins} minutes", "mins": window_minutes, "limit": limit, "site": site, "direction": direction}
+        from .db import get_engine
+        from .utils.app_categorizer import app_to_category
+        with get_engine().connect() as c:
+            rows = c.execute(q, params).fetchall()
+        if group_by == "app":
+            return {"rows": [{"app": r[0], "bytes": float(r[1] or 0)} for r in rows]}
+        # Fold by category
+        agg: dict[str, float] = {}
+        for r in rows:
+            cat = app_to_category(str(r[0]))
+            agg[cat] = agg.get(cat, 0.0) + float(r[1] or 0)
+        top = sorted(agg.items(), key=lambda x: x[1], reverse=True)[:limit]
+        return {"rows": [{"category": k, "bytes": v} for k, v in top]}
+
+    @app.get("/charts/flow/top_asn")
+    async def charts_flow_top_asn(window_minutes: int = 60, limit: int = 10, direction: str = "all", role: str = "dst", site: str | None = None, include_names: int = 1) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"rows": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        col = "dst_asn" if role == "dst" else "src_asn"
+        base = f"FROM flow_summary WHERE ts >= {{}} AND {col} IS NOT NULL".format(
+            "datetime('now', :neg)" if is_sqlite else "now() - (:mins || ' minutes')::interval"
+        )
+        if site:
+            base += " AND site_id = :site"
+        if direction != "all":
+            base += " AND direction = :direction"
+        sel = (
+            f"SELECT {col} AS asn, SUM(bytes) AS bytes " + base + f" GROUP BY {col} ORDER BY bytes DESC LIMIT :limit"
+        )
+        q = text(sel)
+        mins = -window_minutes
+        params = {"neg": f"{mins} minutes", "mins": window_minutes, "limit": limit, "site": site, "direction": direction}
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, params).fetchall()
+        out = []
+        for r in rows:
+            if r[0] is None:
+                continue
+            asn = int(r[0])
+            item = {"asn": asn, "bytes": float(r[1] or 0)}
+            if include_names:
+                item["label"] = _asn_label(asn)
+            out.append(item)
+        return {"rows": out}
+
+    @app.get("/charts/flow/sankey")
+    async def charts_flow_sankey(window_minutes: int = 60, site: str | None = None, mode: str = "app_to_asn", include_names: int = 1, group_apps: str = "category") -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"nodes": [], "links": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        base = "FROM flow_summary WHERE ts >= {}".format(
+            "datetime('now', :neg)" if is_sqlite else "now() - (:mins || ' minutes')::interval"
+        )
+        if site:
+            base += " AND site_id = :site"
+        if mode == "app_to_asn":
+            sel = "SELECT app, dst_asn, SUM(bytes) AS bytes " + base + " AND app IS NOT NULL AND dst_asn IS NOT NULL GROUP BY app, dst_asn ORDER BY bytes DESC LIMIT 100"
+        else:
+            sel = "SELECT src_asn, app, SUM(bytes) AS bytes " + base + " AND src_asn IS NOT NULL AND app IS NOT NULL GROUP BY src_asn, app ORDER BY bytes DESC LIMIT 100"
+        q = text(sel)
+        mins = -window_minutes
+        params = {"neg": f"{mins} minutes", "mins": window_minutes, "site": site}
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, params).fetchall()
+        nodes_set = set()
+        links = []
+        from .utils.app_categorizer import app_to_category
+        for a, b, val in rows:
+            an = str(a)
+            bn = str(b)
+            if mode == "app_to_asn" and group_apps == "category":
+                an = app_to_category(an)
+            if include_names and mode == "app_to_asn":
+                # b is ASN
+                try:
+                    bn = _asn_label(int(b))
+                except Exception:
+                    pass
+            if include_names and mode != "app_to_asn":
+                # a is ASN
+                try:
+                    an = _asn_label(int(a))
+                except Exception:
+                    pass
+            nodes_set.add(an)
+            nodes_set.add(bn)
+            links.append({"source": an, "target": bn, "value": float(val or 0)})
+        nodes = [{"name": n} for n in nodes_set]
+        return {"nodes": nodes, "links": links}
+
+    @app.get("/charts/sites/map")
+    async def charts_sites_map(window_minutes: int = 60) -> Dict[str, Any]:
+        # Load sites
+        sites_cfg = os.getenv("SITES_CONFIG", os.path.join(os.getcwd(), "data", "sites.yaml"))
+        try:
+            with open(sites_cfg, "r", encoding="utf-8") as f:
+                sites_yaml = yaml.safe_load(f) or {}
+        except FileNotFoundError:
+            sites_yaml = {"sites": []}
+        sites = sites_yaml.get("sites", [])
+        links = sites_yaml.get("links", [])
+        if not db_ok:
+            return {"sites": sites}
+        # Compute availability per site from synthetic targets
+        from sqlalchemy import text
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            qsyn = text(
+                """
+                SELECT target,
+                       SUM(CASE WHEN status='up' THEN 1 ELSE 0 END)*100.0/COUNT(*) AS up_pct
+                FROM synthetic
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY target
+                """
+            )
+            qalm = text(
+                """
+                SELECT device_id, severity, COUNT(*)
+                FROM zabbix_events
+                WHERE ts >= datetime('now', :neg)
+                GROUP BY device_id, severity
+                """
+            )
+        else:
+            qsyn = text(
+                """
+                SELECT target,
+                       SUM(CASE WHEN status='up' THEN 1 ELSE 0 END)*100.0/COUNT(*) AS up_pct
+                FROM synthetic
+                WHERE ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1
+                """
+            )
+            qalm = text(
+                """
+                SELECT device_id, severity, COUNT(*)
+                FROM zabbix_events
+                WHERE ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1,2
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows_syn = c.execute(qsyn, {"neg": neg, "mins": window_minutes}).fetchall()
+            rows_alm = c.execute(qalm, {"neg": neg, "mins": window_minutes}).fetchall()
+        # Build maps
+        syn = {str(r[0]): float(r[1] or 0) for r in rows_syn}
+        dev_sev: dict[str, dict[str, int]] = {}
+        for dev, sev, cnt in rows_alm:
+            dev_sev.setdefault(str(dev), {}).setdefault(str(sev), 0)
+            dev_sev[str(dev)][str(sev)] += int(cnt)
+        # Aggregate per site
+        out = []
+        for s in sites:
+            sid = s.get("id")
+            lat, lon = s.get("lat"), s.get("lon")
+            name = s.get("name", sid)
+            targets = s.get("synthetic_targets", [])
+            devices = s.get("devices", [])
+            avgs = [syn.get(str(t), syn.get(t)) for t in targets]
+            avgs = [v for v in avgs if v is not None]
+            avail = sum(avgs)/len(avgs) if avgs else None
+            alarms = {}
+            for d in devices:
+                for sev, cnt in (dev_sev.get(str(d), {}) or {}).items():
+                    alarms[sev] = alarms.get(sev, 0) + cnt
+            out.append({
+                "id": sid, "name": name, "lat": lat, "lon": lon,
+                "availability": avail, "alarms": alarms
+            })
+        # Build link overlays
+        out_links = []
+        # Helper to find site coords by id
+        site_by_id = {s.get("id"): s for s in sites}
+        from .db import get_engine
+        for l in links:
+            try:
+                a = site_by_id.get(l.get("a_site"))
+                b = site_by_id.get(l.get("b_site"))
+                if not a or not b:
+                    continue
+                cap = float(l.get("capacity_mbps") or 0)
+                util_pct = None
+                if l.get("ifaces") and db_ok and cap > 0:
+                    from sqlalchemy import text
+                    is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+                    if is_sqlite:
+                        q = text(
+                            """
+                            SELECT AVG(in_bps + out_bps) FROM interface_stats
+                            WHERE ts >= datetime('now', :neg)
+                              AND device_id = :dev AND if_name = :ifn
+                            """
+                        )
+                    else:
+                        q = text(
+                            """
+                            SELECT AVG(in_bps + out_bps) FROM interface_stats
+                            WHERE ts >= now() - (:mins || ' minutes')::interval
+                              AND device_id = :dev AND if_name = :ifn
+                            """
+                        )
+                    mins = -window_minutes
+                    neg = f"{mins} minutes"
+                    total_bps = 0.0
+                    with get_engine().connect() as c:
+                        for end_key in ("a_end", "b_end"):
+                            for entry in (l.get("ifaces", {}).get(end_key) or []):
+                                dev = entry.get("device")
+                                for ifn in (entry.get("interfaces") or []):
+                                    row = c.execute(q, {"neg": neg, "mins": window_minutes, "dev": dev, "ifn": ifn}).fetchone()
+                                    avg_bps = float(row[0] or 0)
+                                    total_bps += avg_bps
+                    # Assume duplex capacity (two directions) if both ends listed; use cap Mbps -> bps
+                    cap_bps = cap * 1_000_000.0
+                    if cap_bps > 0:
+                        util_pct = (total_bps / cap_bps) * 100.0
+                out_links.append({
+                    "id": l.get("id"),
+                    "a": {"id": a.get("id"), "lat": a.get("lat"), "lon": a.get("lon")},
+                    "b": {"id": b.get("id"), "lat": b.get("lat"), "lon": b.get("lon")},
+                    "capacity_mbps": cap,
+                    "util_pct": util_pct,
+                })
+            except Exception:
+                continue
+        return {"sites": out, "links": out_links}
+
+    @app.get("/charts/bgp/sessions")
+    async def charts_bgp_sessions(window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"rows": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT device_id, SUM(CASE WHEN state='up' THEN 1 ELSE 0 END) AS up,
+                       SUM(CASE WHEN state!='up' THEN 1 ELSE 0 END) AS down
+                FROM routing_state
+                WHERE proto='bgp' AND ts >= datetime('now', :neg)
+                GROUP BY device_id
+                ORDER BY down DESC, device_id
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT device_id, SUM(CASE WHEN state='up' THEN 1 ELSE 0 END) AS up,
+                       SUM(CASE WHEN state!='up' THEN 1 ELSE 0 END) AS down
+                FROM routing_state
+                WHERE proto='bgp' AND ts >= now() - (:mins || ' minutes')::interval
+                GROUP BY 1
+                ORDER BY 2 DESC, 3 DESC
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        return {"rows": [{"device": r[0], "up": int(r[1] or 0), "down": int(r[2] or 0)} for r in rows]}
+
+    @app.get("/charts/incidents/timeline")
+    async def charts_incidents_timeline(window_minutes: int = 60) -> Dict[str, Any]:
+        from sqlalchemy import text
+        if not db_ok:
+            return {"rows": []}
+        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        if is_sqlite:
+            q = text(
+                """
+                SELECT site_id, window_start, window_end, severity, confidence
+                FROM incidents
+                WHERE window_start >= datetime('now', :neg)
+                ORDER BY window_start DESC
+                LIMIT 200
+                """
+            )
+        else:
+            q = text(
+                """
+                SELECT site_id, window_start, window_end, severity, confidence
+                FROM incidents
+                WHERE window_start >= now() - (:mins || ' minutes')::interval
+                ORDER BY window_start DESC
+                LIMIT 200
+                """
+            )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        data = []
+        for r in rows:
+            data.append({"site": r[0], "start": str(r[1]), "end": str(r[2]), "severity": r[3], "confidence": float(r[4] or 0)})
+        return {"rows": data}
         import json
         try:
             smap = json.loads(site_map or "{}")

@@ -1,0 +1,31 @@
+#cloud-config
+package_update: true
+packages:
+  - postgresql
+  - postgresql-contrib
+  - curl
+  - gnupg
+write_files:
+  - path: /etc/systemd/system/postgresql.service.d/override.conf
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Service]
+      Environment=PGDATA=/var/lib/postgresql/data
+runcmd:
+  - [ bash, -lc, "if command -v apt >/dev/null 2>&1; then export DEBIAN_FRONTEND=noninteractive; fi" ]
+  # Try to install TimescaleDB if available (Ubuntu)
+  - [ bash, -lc, "if command -v apt >/dev/null 2>&1; then \
+        . /etc/os-release; \
+        if [ \"$ID\" = ubuntu ]; then \
+          curl -fsSL https://packagecloud.io/timescale/timescaledb/gpgkey | gpg --dearmor -o /usr/share/keyrings/timescale.gpg; \
+          echo \"deb [signed-by=/usr/share/keyrings/timescale.gpg] https://packagecloud.io/timescale/timescaledb/ubuntu/ $UBUNTU_CODENAME main\" > /etc/apt/sources.list.d/timescale.list; \
+          apt-get update && apt-get install -y timescaledb-2-postgresql-14 || true; \
+        fi; fi" ]
+  - [ bash, -lc, "systemctl enable --now postgresql || systemctl enable --now postgresql@14-main || true" ]
+  - [ bash, -lc, "sudo -u postgres psql -c \"CREATE USER telcom WITH PASSWORD 'telcom123';\" || true" ]
+  - [ bash, -lc, "sudo -u postgres psql -c \"CREATE DATABASE telcom_ai OWNER telcom;\" || true" ]
+  - [ bash, -lc, "if sudo -u postgres psql -d telcom_ai -c \"CREATE EXTENSION IF NOT EXISTS timescaledb;\"; then echo timescaledb ok; fi" ]
+  - [ bash, -lc, "PGCONF=$(sudo -u postgres psql -t -P format=unaligned -c 'SHOW config_file'); sed -i \"s/^#*listen_addresses.*/listen_addresses = '*'\" $PGCONF; systemctl restart postgresql || true" ]
+  - [ bash, -lc, "PGHBA=$(sudo -u postgres psql -t -P format=unaligned -c 'SHOW hba_file'); echo \"host  all  all  0.0.0.0/0  md5\" >> $PGHBA; systemctl restart postgresql || true" ]
+

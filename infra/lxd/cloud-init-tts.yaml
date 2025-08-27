@@ -1,0 +1,73 @@
+#cloud-config
+package_update: true
+packages:
+  - piper
+  - curl
+  - systemd
+write_files:
+  - path: /usr/local/bin/tts_server.py
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env python3
+      import os, tempfile, subprocess
+      from fastapi import FastAPI
+      from fastapi.responses import Response, JSONResponse
+      import uvicorn
+      
+      VOICE = os.getenv('PIPER_VOICE', '/opt/piper/en_US-amy-medium.onnx')
+      VOICE_CFG = os.getenv('PIPER_VOICE_CFG', '/opt/piper/en_US-amy-medium.onnx.json')
+      app = FastAPI(title='TTS Server (Piper)')
+      @app.get('/health')
+      async def health():
+          return {'status':'ok'}
+      
+      @app.post('/tts')
+      async def tts(payload: dict):
+          text = (payload or {}).get('text', '').strip()
+          if not text:
+              return JSONResponse({'error': 'no text'}, status_code=400)
+          with tempfile.TemporaryFile() as f:
+              # Piper writes WAV to stdout with -m (model) -c (config)
+              try:
+                  p = subprocess.Popen(['piper', '-m', VOICE, '-c', VOICE_CFG], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+                  out, _ = p.communicate(input=text.encode('utf-8'), timeout=60)
+              except Exception as e:
+                  return JSONResponse({'error': str(e)}, status_code=500)
+          return Response(content=out, media_type='audio/wav')
+      
+      if __name__ == '__main__':
+          uvicorn.run(app, host='0.0.0.0', port=8082)
+  - path: /usr/local/bin/tts_health_patch.py
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env python3
+      # Patch health endpoint into existing app (import by tts_server)
+      from fastapi import FastAPI
+      def add_health(app: FastAPI):
+          @app.get('/health')
+          async def health():
+              return {'status':'ok'}
+          return app
+  - path: /etc/systemd/system/tts.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=TTS Server (Piper)
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Environment=PIPER_VOICE=${PIPER_VOICE}
+      Environment=PIPER_VOICE_CFG=${PIPER_VOICE_CFG}
+      ExecStart=/usr/bin/python3 /usr/local/bin/tts_server.py
+      Restart=on-failure
+      RestartSec=3
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [ bash, -lc, "mkdir -p /opt/piper && cd /opt/piper && curl -fsSLO https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/en_US-amy-medium/en_US-amy-medium.onnx && curl -fsSLO https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/en_US-amy-medium/en_US-amy-medium.onnx.json" ]
+  - [ bash, -lc, "systemctl enable --now tts" ]

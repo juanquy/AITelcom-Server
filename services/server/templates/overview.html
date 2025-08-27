@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Overview – Telcom AI</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin:0; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #eee; }
+    .grid { display:grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 320px; gap:12px; padding:12px; }
+    .panel { border:1px solid #eee; border-radius:8px; padding:8px; }
+    .panel h3 { margin:4px 8px; font-size:14px; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+</head>
+<body>
+  <header>
+    <div><strong>Telcom AI – Overview</strong></div>
+    <nav>
+      <a href="/console">Console</a> · <a href="/admin/users">Users</a> · <a href="/admin/audit">Audit</a> · <a href="/logout">Logout</a>
+    </nav>
+  </header>
+  <div class="grid">
+    <div class="panel"><h3>Health</h3><div id="ov_health" style="font-size:13px; color:#444; line-height:1.8;"></div></div>
+    <div class="panel"><h3>Alarms (last 60m)</h3><div id="ov_alarms" style="height:260px;"></div></div>
+    <div class="panel"><h3>Traffic (last 60m)</h3><div id="ov_traffic" style="height:260px;"></div></div>
+    <div class="panel"><h3>Incidents (latest)</h3><div id="ov_inc" style="height:260px; overflow:auto;"></div></div>
+  </div>
+  <script>
+    let USER_LOCALE='en-US', USER_TZ='UTC';
+    async function loadProfileLocale(){ try { const r=await fetch('/me/profile'); if (r.ok) { const j=await r.json(); USER_LOCALE=j.profile?.locale||USER_LOCALE; USER_TZ=j.profile?.timezone||USER_TZ; } } catch{} }
+    function dtf(){ try { return new Intl.DateTimeFormat(USER_LOCALE||'en-US', { timeZone: USER_TZ||'UTC', month:'short', day:'2-digit', hour:'2-digit', minute:'2-digit' }); } catch { return new Intl.DateTimeFormat('en-US'); } }
+    async function loadHealth(){
+      const el = document.getElementById('ov_health');
+      try { const r=await fetch('/health/summary'); const j=await r.json(); const items=[['db',j.db],['stt',j.stt],['tts',j.tts],['flow',j.flow]]; el.innerHTML = items.map(([k,v])=>`<div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${v&&v.ok?'#2ecc71':'#e74c3c'};margin-right:8px;"></span>${k.toUpperCase()} ${v&&v.ok?'OK':'DOWN'}</div>`).join(''); } catch { el.textContent='Health unavailable'; }
+    }
+    async function loadAlarms(){ const r=await fetch('/charts/alarms?window_minutes=60'); const j=await r.json(); const el=document.getElementById('ov_alarms'); const c=echarts.init(el); const cats=Object.keys(j.bars||{}); const vals=Object.values(j.bars||{}); c.setOption({ xAxis:{type:'category', data:cats}, yAxis:{type:'value'}, series:[{type:'bar', data:vals}] }); }
+    async function loadTraffic(){ const r=await fetch('/charts/traffic?window_minutes=60'); const j=await r.json(); const el=document.getElementById('ov_traffic'); const c=echarts.init(el); c.setOption({ xAxis:{type:'time', axisLabel:{ formatter:(val)=> dtf().format(new Date(val)) }}, yAxis:{type:'value', name:'bps'}, tooltip:{ trigger:'axis', formatter:(p)=>{ if(!p||!p.length) return ''; const d=new Date(p[0].value[0]); return dtf().format(d) + '<br/>' + p.map(i=>`${i.seriesName||'agg'}: ${Math.round(i.value[1])}`).join('<br/>'); }}, series: j.series.map(s=>({type:'line', data:s.data, smooth:true})) }); }
+    async function loadIncidents(){ const r=await fetch('/charts/incidents/timeline?window_minutes=720'); const j=await r.json(); const el=document.getElementById('ov_inc'); el.innerHTML=''; const fmt=dtf(); (j.rows||[]).slice(0,20).forEach(x=>{ const d=document.createElement('div'); d.textContent = `${fmt.format(new Date(x.start))} – ${fmt.format(new Date(x.end))} | ${x.site} | ${x.severity || ''}`; el.appendChild(d); }); }
+    (async () => { await loadProfileLocale(); loadHealth(); loadAlarms(); loadTraffic(); loadIncidents(); })();
+  </script>
+</body>
+</html>

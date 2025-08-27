@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Admin – Audit</title>
+  <style>
+    body { font-family: system-ui, Arial, sans-serif; margin: 0; }
+    header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #eee; }
+    .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; }
+    table { width:100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid #eee; padding: 6px 8px; text-align:left; }
+    form.inline { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
+    input, select { padding:6px 8px; }
+    button { padding:6px 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>Admin – Audit</strong></div>
+    <nav>
+      <a href="/console">Console</a> · <a href="/admin/users">Users</a> · <a href="/logout">Logout</a>
+    </nav>
+  </header>
+  <div class="wrap">
+    <form class="inline" method="get" id="f_audit">
+      <input name="q" value="{{ q }}" placeholder="Search email/subject" />
+      <input name="action" value="{{ action }}" placeholder="Action (e.g., login)" />
+      <select name="page_size" title="Page size">
+        <option value="100" {% if page_size==100 %}selected{% endif %}>100</option>
+        <option value="200" {% if page_size==200 %}selected{% endif %}>200</option>
+        <option value="500" {% if page_size==500 %}selected{% endif %}>500</option>
+        <option value="1000" {% if page_size==1000 %}selected{% endif %}>1000</option>
+      </select>
+      <button type="submit">Filter</button>
+      <a href="/admin/audit.csv?q={{ q }}&action={{ action }}&page={{ page }}&page_size={{ page_size }}">Export CSV</a>
+      <a href="/admin/audit.csv?q={{ q }}&action={{ action }}&all=1" style="margin-left:10px;">Export All CSV</a>
+    </form>
+    <table>
+      <thead><tr><th>Time</th><th>User ID</th><th>Action</th><th>Target</th></tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r[0] }}</td>
+          <td>{{ r[1] }}</td>
+          <td>{{ r[2] }}</td>
+          <td>{{ r[3] or '' }}</td>
+        </tr>
+        {% endfor %}
+        {% if not rows %}<tr><td colspan="4">No audit events.</td></tr>{% endif %}
+      </tbody>
+    </table>
+    <div style="margin-top:10px; display:flex; gap:10px;">
+      {% if has_prev %}
+      <a href="/admin/audit?q={{ q }}&action={{ action }}&page={{ page-1 }}&page_size={{ page_size }}">← Prev</a>
+      {% endif %}
+      {% if has_next %}
+      <a href="/admin/audit?q={{ q }}&action={{ action }}&page={{ page+1 }}&page_size={{ page_size }}">Next →</a>
+      {% endif %}
+      <div style="margin-left:auto; font-size:12px; color:#666;">Page {{ page }} | Page size {{ page_size }}</div>
+    </div>
+  </div>
+  <script>
+    // Apply user timezone/locale formatting to times
+    (async function(){
+      let loc='en-US', tz='UTC';
+      try { const r = await fetch('/me/profile'); if (r.ok) { const j=await r.json(); loc=j.profile?.locale||loc; tz=j.profile?.timezone||tz; } } catch{}
+      const fmt = (()=>{ try { return new Intl.DateTimeFormat(loc, { timeZone: tz, month:'short', day:'2-digit', hour:'2-digit', minute:'2-digit' }); } catch { return new Intl.DateTimeFormat('en-US'); }})();
+      document.querySelectorAll('table tbody tr td:first-child').forEach(td=>{ try { const d=new Date(td.textContent.trim()); if (!isNaN(d)) td.textContent = fmt.format(d); } catch{} });
+    })();
+    // Debounce filter inputs
+    (function(){
+      const f = document.getElementById('f_audit'); let t;
+      const trigger = ()=>{ clearTimeout(t); t=setTimeout(()=>f.submit(), 400); };
+      f.querySelectorAll('input[name="q"], input[name="action"]').forEach(el=>el.addEventListener('input', trigger));
+      f.querySelectorAll('select').forEach(el=>el.addEventListener('change', trigger));
+    })();
+  </script>
+</body>
+</html>

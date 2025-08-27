@@ -1,0 +1,164 @@
+#cloud-config
+package_update: true
+packages:
+  - pmacct
+  - python3
+  - python3-venv
+write_files:
+  - path: /etc/pmacct/sfacctd.conf
+    permissions: '0644'
+    owner: root:root
+    content: |
+      ! sFlow collector
+      daemonize: true
+      syslog: daemon
+      aggregate: src_host, dst_host, proto, src_port, dst_port
+      plugins: print
+      print_output: json
+      print_output_file: /var/log/pmacct/sfacctd.json
+      print_refresh_time: 60
+      sfacctd_port: 6343
+  - path: /etc/pmacct/nfacctd.conf
+    permissions: '0644'
+    owner: root:root
+    content: |
+      ! NetFlow/IPFIX collector
+      daemonize: true
+      syslog: daemon
+      aggregate: src_host, dst_host, proto, src_port, dst_port
+      plugins: print
+      print_output: json
+      print_output_file: /var/log/pmacct/nfacctd.json
+      print_refresh_time: 60
+      nfacctd_port: 2055
+      nfacctd_ipfix_port: 4739
+  - path: /usr/local/bin/pmacct_forwarder.py
+    permissions: '0755'
+    owner: root:root
+    content: |
+      #!/usr/bin/env python3
+      import os, sys, time, json, socket
+      import threading
+      import queue
+      import http.client
+      from urllib.parse import urlparse
+      SITE_ID = os.getenv('SITE_ID', 'unknown-site')
+      POST_URL = os.getenv('POST_URL', 'http://127.0.0.1:8080/ingest/flow')
+      TOKEN = os.getenv('POST_TOKEN', '')
+      FILES = [
+        '/var/log/pmacct/sfacctd.json',
+        '/var/log/pmacct/nfacctd.json',
+      ]
+      def app_from(proto, port):
+        try:
+          p = int(proto)
+          if p == 6: proto_s = 'tcp'
+          elif p == 17: proto_s = 'udp'
+          else: proto_s = str(p)
+          return f"{proto_s}/{int(port)}"
+        except Exception:
+          return f"{proto}/{port}"
+      def direction_for(src, dst):
+        import ipaddress
+        try:
+          s_priv = ipaddress.ip_address(src).is_private
+          d_priv = ipaddress.ip_address(dst).is_private
+          if s_priv and not d_priv: return 'out'
+          if d_priv and not s_priv: return 'in'
+        except Exception:
+          pass
+        return 'all'
+      def follow(path, q):
+        while True:
+          try:
+            with open(path, 'r') as f:
+              f.seek(0, os.SEEK_END)
+              while True:
+                line = f.readline()
+                if not line:
+                  time.sleep(1); continue
+                q.put((path, line))
+          except FileNotFoundError:
+            time.sleep(2)
+          except Exception:
+            time.sleep(2)
+      def post_batch(batch):
+        if not batch: return
+        u = urlparse(POST_URL)
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=5) if u.scheme == 'http' else http.client.HTTPSConnection(u.hostname, u.port or 443, timeout=5)
+        body = json.dumps(batch)
+        headers = {'Content-Type':'application/json'}
+        if TOKEN: headers['X-Token'] = TOKEN
+        try:
+            conn.request('POST', u.path, body=body, headers=headers)
+            resp = conn.getresponse()
+            resp.read()
+        except Exception:
+            pass
+        finally:
+            try: conn.close()
+            except Exception: pass
+      def main():
+        q = queue.Queue()
+        for p in FILES:
+          t = threading.Thread(target=follow, args=(p,q), daemon=True)
+          t.start()
+        batch = []
+        last = time.time()
+        while True:
+          try:
+            path, line = q.get(timeout=1)
+            try:
+              rec = json.loads(line)
+            except Exception:
+              continue
+            # expect purge events with aggregated stats
+            ts = rec.get('timestamp_end') or rec.get('timestamp_start')
+            app = app_from(rec.get('proto'), rec.get('dst_port'))
+            d = {
+              'ts': ts.replace(' ', 'T') if isinstance(ts, str) else None,
+              'site_id': SITE_ID,
+              'src_asn': None,
+              'dst_asn': None,
+              'app': app,
+              'src_ip': rec.get('src_host'),
+              'dst_ip': rec.get('dst_host'),
+              'bytes': float(rec.get('bytes', 0)),
+              'packets': float(rec.get('packets', 0)) if rec.get('packets') is not None else None,
+              'direction': direction_for(rec.get('src_host',''), rec.get('dst_host','')),
+            }
+            batch.append(d)
+            if time.time()-last > 5 or len(batch) >= 500:
+              post_batch(batch)
+              batch = []
+              last = time.time()
+          except queue.Empty:
+            if time.time()-last > 10 and batch:
+              post_batch(batch)
+              batch = []
+              last = time.time()
+      if __name__ == '__main__':
+        main()
+  - path: /etc/systemd/system/pmacct-forwarder.service
+    permissions: '0644'
+    owner: root:root
+    content: |
+      [Unit]
+      Description=pmacct JSON forwarder to Telcom AI Server
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Environment=SITE_ID=${SITE_ID}
+      Environment=POST_URL=${POST_URL}
+      Environment=POST_TOKEN=${POST_TOKEN}
+      ExecStart=/usr/bin/python3 /usr/local/bin/pmacct_forwarder.py
+      Restart=on-failure
+      RestartSec=3
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - [ bash, -lc, "systemctl enable --now sfacctd || true" ]
+  - [ bash, -lc, "systemctl enable --now nfacctd || true" ]
+  - [ bash, -lc, "systemctl enable --now pmacct-forwarder" ]
