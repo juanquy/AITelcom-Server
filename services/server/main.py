@@ -118,13 +118,13 @@ def create_app() -> FastAPI:
     async def overview_root(request: Request) -> HTMLResponse:
         from fastapi.templating import Jinja2Templates
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
-        return templates.TemplateResponse("overview.html", {"request": request})
+        return templates.TemplateResponse("overview.html", {"request": request, "is_admin": is_admin(request)})
 
     @app.get("/overview", response_class=HTMLResponse)
     async def overview_page(request: Request) -> HTMLResponse:
         from fastapi.templating import Jinja2Templates
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
-        return templates.TemplateResponse("overview.html", {"request": request})
+        return templates.TemplateResponse("overview.html", {"request": request, "is_admin": is_admin(request)})
 
     @app.get("/health/summary")
     async def health_summary() -> Dict[str, Any]:
@@ -460,7 +460,7 @@ def create_app() -> FastAPI:
         from fastapi.templating import Jinja2Templates
 
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
-        return templates.TemplateResponse("login.html", {"request": request, "error": request.query_params.get("error"), "entra_enabled": bool(os.getenv("ENTRA_TENANT_ID") and os.getenv("ENTRA_CLIENT_ID") and os.getenv("ENTRA_CLIENT_SECRET"))})
+        return templates.TemplateResponse("login.html", {"request": request, "error": request.query_params.get("error"), "entra_enabled": bool(os.getenv("ENTRA_TENANT_ID") and os.getenv("ENTRA_CLIENT_ID") and os.getenv("ENTRA_CLIENT_SECRET")), "is_admin": is_admin(request)})
 
     @app.post("/login")
     async def login(request: Request, username: str = Form(""), password: str = Form("")) -> RedirectResponse:
@@ -625,7 +625,7 @@ def create_app() -> FastAPI:
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
         has_prev = page > 1
         has_next = off + len(rows) < total
-        return templates.TemplateResponse("admin_users.html", {"request": request, "rows": rows, "q": q or "", "role": role or "", "provider": provider or "", "page": page, "page_size": page_size, "has_prev": has_prev, "has_next": has_next, "total": total})
+        return templates.TemplateResponse("admin_users.html", {"request": request, "is_admin": True, "rows": rows, "q": q or "", "role": role or "", "provider": provider or "", "page": page, "page_size": page_size, "has_prev": has_prev, "has_next": has_next, "total": total})
 
     @app.post("/admin/users/role")
     async def admin_users_role(request: Request, user_id: int = Form(...), role: str = Form(...)) -> RedirectResponse:
@@ -745,7 +745,7 @@ def create_app() -> FastAPI:
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
         has_prev = page > 1
         has_next = off + len(rows) < total
-        return templates.TemplateResponse("admin_audit.html", {"request": request, "rows": rows, "q": q or "", "action": action or "", "page": page, "page_size": page_size, "has_prev": has_prev, "has_next": has_next, "total": total})
+        return templates.TemplateResponse("admin_audit.html", {"request": request, "is_admin": True, "rows": rows, "q": q or "", "action": action or "", "page": page, "page_size": page_size, "has_prev": has_prev, "has_next": has_next, "total": total})
 
     # --- WebSocket: streaming chat ---
     @app.websocket("/ws/chat")
@@ -928,6 +928,7 @@ def create_app() -> FastAPI:
             "ui.html",
             {
                 "request": request,
+                "is_admin": is_admin(request),
                 "settings": settings,
                 "zabbix_preview": request.session.get("zabbix_preview"),
                 "sandvine_preview": request.session.get("sandvine_preview"),
@@ -1024,6 +1025,7 @@ def create_app() -> FastAPI:
             "profile.html",
             {
                 "request": request,
+                "is_admin": is_admin(request),
                 "profile": prof,
                 "events": events,
                 "auth_user": request.session.get("auth_user"),

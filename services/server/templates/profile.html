@@ -20,7 +20,7 @@
   <header>
     <div><strong>Telcom AI – Profile</strong></div>
     <nav>
-      <a href="/overview">Overview</a> · <a href="/console">Console</a> · <a href="/ui">Settings</a> · <a href="/logout">Logout</a>
+      <a href="/overview">Overview</a> · <a href="/console">Console</a> · {% if is_admin %}<a href="/ui">Settings</a> · {% endif %}<a href="/logout">Logout</a>
     </nav>
   </header>
   <div class="wrap">
