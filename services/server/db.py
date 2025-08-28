@@ -212,6 +212,15 @@ def get_engine():
     global _engine
     if _engine is None:
         url = os.getenv("DATABASE_URL", "sqlite:///data/app.db")
+        # Ensure local SQLite directory exists (e.g., data/)
+        if url.startswith("sqlite:///"):
+            path = url[len("sqlite///"):] if url.startswith("sqlite////") else url[len("sqlite///"):]
+            try:
+                d = os.path.dirname(path)
+                if d:
+                    os.makedirs(d, exist_ok=True)
+            except Exception:
+                pass
         connect_args = {"check_same_thread": False} if url.startswith("sqlite") else {}
         _engine = create_engine(url, future=True, echo=False, connect_args=connect_args)
     return _engine
