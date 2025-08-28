@@ -1,10 +1,17 @@
 .PHONY: help compose-up compose-down build run k8s-apply k8s-delete \
         lxd-profiles lxd-server lxd-ollama lxd-vllm lxd-postgres lxd-flow \
-        lxd-stt lxd-tts
+        lxd-stt lxd-tts dev-run venv
 
 help:
 	@echo "LXD: lxd-profiles, lxd-server, lxd-ollama, lxd-vllm"
 	@echo "Legacy: compose-up, compose-down, compose-ollama, compose-vllm, compose-db, compose-monitoring, build, build-plugins, run, k8s-apply, k8s-apply-all, k8s-delete"
+	@echo "Dev: venv, dev-run"
+
+venv:
+	python3 -m venv .venv && . .venv/bin/activate && pip install -U pip && pip install -r services/requirements.txt
+
+dev-run:
+	bash scripts/dev_run.sh
 
 # LXD-first deployment
 lxd-profiles:

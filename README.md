@@ -163,10 +163,14 @@ Security note: By default, tools are read-only stubs and change execution is mod
 - Built-in NOC Console at `/console` with ECharts-based dashboards and chat
 
 ## Development
-- Run locally with uvicorn (factory):
+- Quick run:
+  - `make venv` (create venv and install deps)
+  - `make dev-run` (runs uvicorn factory with reload)
+- Manual run:
   - `UVICORN_RELOAD=1 uvicorn services.server.main:create_app --factory --host 0.0.0.0 --port 8080`
-- Copy `.env.example` → `.env` and tweak providers
-- Templates under `services/server/templates/`
+- Notes:
+  - Copy `.env.example` → `.env` and tweak providers
+  - Templates under `services/server/templates/`
 
 ## Legacy (Compose/Kubernetes)
 Compose and Kubernetes assets live under `infra/compose` and `infra/k8s`. These are retained for reference; LXD is the supported path.
