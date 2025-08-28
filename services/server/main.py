@@ -31,7 +31,7 @@ from .metrics import (
     correlation_incidents_total,
     correlation_duration_seconds,
 )
-from .auth import login_user, logout_user, require_admin, is_admin
+from .auth import login_user, logout_user, require_admin, is_admin, check_login_backoff, record_login_failure, record_login_success
 from .agent.tools import build_registry
 from .agent.orchestrator import AgentOrchestrator
 import yaml
@@ -58,9 +58,32 @@ class CorrelateRequest(BaseModel):
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Telcom AI Server", version="0.3.0")
+    # Basic structured logging
+    import logging, sys, uuid
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        stream=sys.stdout,
+    )
     cookie_secret = os.getenv("UI_COOKIE_SECRET", os.getenv("ADMIN_UI_TOKEN", "changeme-please"))
     app.add_middleware(SessionMiddleware, secret_key=cookie_secret)
     app.middleware("http")(prometheus_middleware)
+    # Request ID + access logger middleware
+    @app.middleware("http")
+    async def request_id_logger(request: Request, call_next):  # type: ignore
+        import logging, time
+        rid = request.headers.get("x-request-id") or str(uuid.uuid4())
+        request.state.request_id = rid  # type: ignore
+        start = time.time()
+        try:
+            response = await call_next(request)
+        finally:
+            dur = int((time.time() - start) * 1000)
+            logging.getLogger("access").info(
+                f"rid=%s method=%s path=%s dur_ms=%s", rid, request.method, request.url.path, dur
+            )
+        response.headers["x-request-id"] = rid
+        return response
     # WS action broadcast set
     app.state.action_sockets = set()
 
@@ -442,6 +465,8 @@ def create_app() -> FastAPI:
     @app.post("/login")
     async def login(request: Request, username: str = Form(""), password: str = Form("")) -> RedirectResponse:
         try:
+            # Rate limit/backoff check
+            check_login_backoff(request, username)
             login_user(request, username, password)
             request.session["auth_provider"] = "local"
             request.session["auth_sub"] = username
@@ -453,8 +478,15 @@ def create_app() -> FastAPI:
                 log_audit(uid, "login", target="local")
             except Exception:
                 pass
+            # success resets counters
+            record_login_success(request, username)
             return RedirectResponse(url="/overview", status_code=303)
         except HTTPException:
+            # failed auth; record attempt
+            try:
+                record_login_failure(request, username)
+            except Exception:
+                pass
             return RedirectResponse(url="/login?error=1", status_code=303)
 
     @app.get("/logout")

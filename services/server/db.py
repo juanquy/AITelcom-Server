@@ -214,7 +214,8 @@ def get_engine():
         url = os.getenv("DATABASE_URL", "sqlite:///data/app.db")
         # Ensure local SQLite directory exists (e.g., data/)
         if url.startswith("sqlite:///"):
-            path = url[len("sqlite///"):] if url.startswith("sqlite////") else url[len("sqlite///"):]
+            # Works for both sqlite:///relative.db and sqlite:////absolute.db
+            path = url[len("sqlite///"):]
             try:
                 d = os.path.dirname(path)
                 if d:

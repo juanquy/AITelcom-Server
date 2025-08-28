@@ -139,6 +139,13 @@ examples/                # Sample YAMLs for devices/sites/apps/ASN
 
 Security note: By default, tools are read-only stubs and change execution is modeled as plans with pre-checks and rollback steps. The server makes no outbound calls unless configured.
 
+## Security/Prod Tips
+- Set a strong `UI_COOKIE_SECRET`; serve over HTTPS and enable secure cookies via your reverse proxy.
+- Limit login attempts: built-in backoff is enabled for local auth; consider front-door rate limiting at the proxy/load balancer as well.
+- Configure webhook tokens for any external push (Zabbix/Sandvine) and filter by source IP at your edge.
+- Prefer Postgres with Timescale for production and persistent volumes for `data/`.
+- Run behind a reverse proxy that adds `X-Request-ID` and forwards logs; server also issues its own request IDs.
+
 ## TimescaleDB (optional, recommended)
 - Set `DATABASE_URL` to Postgres and `USE_TIMESCALE=1`.
 - On startup the app attempts to enable Timescale, create hypertables, 5‑minute rollups for key tables, and retention policies.
@@ -167,4 +174,3 @@ Compose and Kubernetes assets live under `infra/compose` and `infra/k8s`. These 
 —
 
 Questions or requests? Open an issue or PR.
-
