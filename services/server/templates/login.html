@@ -6,6 +6,7 @@
   <style>
     body { font-family: system-ui, Arial, sans-serif; margin:0; }
     header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #eee; }
+    header nav a.active { font-weight: 700; text-decoration: underline; }
     .center { min-height: calc(100vh - 56px); display:flex; align-items:center; justify-content:center; }
     .card { width: 360px; border:1px solid #ddd; border-radius:8px; padding:20px; }
     h1 { font-size: 1.2rem; margin-bottom: 1rem; }
@@ -19,7 +20,9 @@
   <header>
     <div><strong>Telcom AI – Login</strong></div>
     <nav>
-      <a href="/overview">Overview</a> · <a href="/console">Console</a> · {% if is_admin %}<a href="/ui">Settings</a> · {% endif %}<a href="/login">Login</a>
+      <a href="/overview" {% if request.url.path=='/' or request.url.path.startswith('/overview') %}class="active"{% endif %}>Overview</a>
+      · <a href="/console" {% if request.url.path.startswith('/console') %}class="active"{% endif %}>Console</a>
+      · {% if is_admin %}<a href="/ui" {% if request.url.path.startswith('/ui') %}class="active"{% endif %}>Settings</a> · {% endif %}<a href="/login" {% if request.url.path.startswith('/login') %}class="active"{% endif %}>Login</a>
     </nav>
   </header>
   <div class="center"><div class="card">

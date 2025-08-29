@@ -6,6 +6,7 @@
   <style>
     body { font-family: system-ui, Arial, sans-serif; margin: 0; }
     header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #eee; }
+    header nav a.active { font-weight: 700; text-decoration: underline; }
     .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; }
     table { width:100%; border-collapse: collapse; font-size: 13px; }
     th, td { border-bottom: 1px solid #eee; padding: 6px 8px; text-align:left; }
@@ -18,7 +19,9 @@
   <header>
     <div><strong>Admin – Audit</strong></div>
     <nav>
-      <a href="/overview">Overview</a> · <a href="/console">Console</a> · {% if is_admin %}<a href="/ui">Settings</a> · {% endif %}<a href="/admin/users">Users</a> · <a href="/logout">Logout</a>
+      <a href="/overview" {% if request.url.path=='/' or request.url.path.startswith('/overview') %}class="active"{% endif %}>Overview</a>
+      · <a href="/console" {% if request.url.path.startswith('/console') %}class="active"{% endif %}>Console</a>
+      · {% if is_admin %}<a href="/ui" {% if request.url.path.startswith('/ui') %}class="active"{% endif %}>Settings</a> · {% endif %}<a href="/admin/users" {% if request.url.path.startswith('/admin/users') %}class="active"{% endif %}>Users</a> · <a href="/logout">Logout</a>
     </nav>
   </header>
   <div class="wrap">
