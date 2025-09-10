@@ -1,6 +1,6 @@
 .PHONY: help compose-up compose-down build run k8s-apply k8s-delete \
         lxd-profiles lxd-server lxd-ollama lxd-vllm lxd-postgres lxd-flow \
-        lxd-stt lxd-tts dev-run venv
+        lxd-stt lxd-tts dev-run venv dev-bootstrap dev-seed
 
 help:
 	@echo "LXD: lxd-profiles, lxd-server, lxd-ollama, lxd-vllm"
@@ -12,6 +12,12 @@ venv:
 
 dev-run:
 	bash scripts/dev_run.sh
+
+dev-bootstrap:
+	bash scripts/dev_bootstrap.sh
+
+dev-seed:
+	. .venv/bin/activate && python scripts/seed_demo.py
 
 # LXD-first deployment
 lxd-profiles:

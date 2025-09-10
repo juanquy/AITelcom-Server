@@ -172,6 +172,16 @@ Security note: By default, tools are read-only stubs and change execution is mod
   - Copy `.env.example` → `.env` and tweak providers
   - Templates under `services/server/templates/`
 
+### Local Bootstrap (no GPU, mock LLM)
+- `make dev-bootstrap`
+  - Creates `data/`, copies `.env.example` to `.env` with safe defaults
+  - Sets `DATABASE_URL=sqlite:///data/app.db`, `LLM_PROVIDER=mock`, disables pollers
+  - Generates a random `UI_COOKIE_SECRET`
+  - Creates `.venv`, installs requirements, initializes DB
+- `make dev-run` to start the server (hot reload)
+- `make dev-seed` to populate demo data for the last 60 minutes (traffic, alarms, flows, synthetic)
+- Browse: `http://localhost:8080/overview` and `http://localhost:8080/console`
+
 ## Legacy (Compose/Kubernetes)
 Compose and Kubernetes assets live under `infra/compose` and `infra/k8s`. These are retained for reference; LXD is the supported path.
 
