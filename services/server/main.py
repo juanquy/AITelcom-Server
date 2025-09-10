@@ -58,13 +58,34 @@ class CorrelateRequest(BaseModel):
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Telcom AI Server", version="0.3.0")
-    # Basic structured logging
-    import logging, sys, uuid
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-        stream=sys.stdout,
-    )
+    # Logging (configurable via settings): text/json + level
+    import logging, sys, uuid, json as _json
+    from datetime import datetime
+    def _apply_logging(stg: Settings) -> None:
+        try:
+            fmt = (getattr(stg, 'log_format', None) or os.getenv("LOG_FORMAT") or "text").lower()
+            level_name = (getattr(stg, 'log_level', None) or os.getenv("LOG_LEVEL") or "INFO").upper()
+            level = getattr(logging, level_name, logging.INFO)
+            root = logging.getLogger()
+            root.handlers.clear()
+            handler = logging.StreamHandler(sys.stdout)
+            if fmt == "json":
+                class JsonFormatter(logging.Formatter):
+                    def format(self, record: logging.LogRecord) -> str:
+                        data = {
+                            "ts": datetime.utcnow().isoformat() + "Z",
+                            "level": record.levelname,
+                            "name": record.name,
+                            "message": record.getMessage(),
+                        }
+                        return _json.dumps(data, ensure_ascii=False)
+                handler.setFormatter(JsonFormatter())
+            else:
+                handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+            root.addHandler(handler)
+            root.setLevel(level)
+        except Exception:
+            pass
     cookie_secret = os.getenv("UI_COOKIE_SECRET", os.getenv("ADMIN_UI_TOKEN", "changeme-please"))
     app.add_middleware(SessionMiddleware, secret_key=cookie_secret)
     app.middleware("http")(prometheus_middleware)
@@ -103,6 +124,7 @@ def create_app() -> FastAPI:
     net_tools = NetworkTools()
     rag_tools = RAGTools()
     settings = load_settings()
+    _apply_logging(settings)
 
     # Initialize database (SQLite by default)
     try:
@@ -944,6 +966,8 @@ def create_app() -> FastAPI:
         admin_token: str = Form(""),
         zabbix_token: str = Form(""),
         sandvine_token: str = Form(""),
+        log_format: str = Form(""),
+        log_level: str = Form(""),
         llm_provider: str = Form("") ,
         llm_base_url: str = Form(""),
         llm_model: str = Form(""),
@@ -971,6 +995,9 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
         settings.zabbix_token = zabbix_token
         settings.sandvine_token = sandvine_token
+        # Logging knobs
+        settings.log_format = (log_format or settings.log_format)
+        settings.log_level = (log_level or settings.log_level)
         # LLM knobs (non-secret)
         settings.llm_provider = (llm_provider or None)
         settings.llm_base_url = (llm_base_url or None)
@@ -994,6 +1021,11 @@ def create_app() -> FastAPI:
         try:
             new_cfg = build_llm_config_from_settings(settings)
             llm.cfg = new_cfg
+        except Exception:
+            pass
+        # Re-apply logging live
+        try:
+            _apply_logging(settings)
         except Exception:
             pass
         try:

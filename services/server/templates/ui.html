@@ -33,6 +33,29 @@
     <h1>Telcom AI Server – Settings</h1>
     <form method="post" action="/ui/save">
       <div class="section">
+        <h2>Logging</h2>
+        <div class="grid">
+          <label>Format</label>
+          <select name="log_format">
+            <option value="">(default)</option>
+            <option value="text" {% if settings.log_format=='text' %}selected{% endif %}>text</option>
+            <option value="json" {% if settings.log_format=='json' %}selected{% endif %}>json</option>
+          </select>
+          <label>Level</label>
+          <select name="log_level">
+            {% set lvl = settings.log_level or '' %}
+            <option value="">(default)</option>
+            <option value="DEBUG" {% if settings.log_level=='DEBUG' %}selected{% endif %}>DEBUG</option>
+            <option value="INFO" {% if settings.log_level=='INFO' %}selected{% endif %}>INFO</option>
+            <option value="WARNING" {% if settings.log_level=='WARNING' %}selected{% endif %}>WARNING</option>
+            <option value="ERROR" {% if settings.log_level=='ERROR' %}selected{% endif %}>ERROR</option>
+            <option value="CRITICAL" {% if settings.log_level=='CRITICAL' %}selected{% endif %}>CRITICAL</option>
+          </select>
+        </div>
+        <small>Switch to JSON for centralized log ingestion; change level to adjust verbosity. Applies immediately.</small>
+      </div>
+
+      <div class="section">
         <h2>LLM</h2>
         <div class="grid">
           <label>Provider</label>

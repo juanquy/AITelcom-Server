@@ -40,6 +40,9 @@ class Settings:
     llm_model: str | None = None
     llm_max_tokens: int | None = None
     llm_temperature: float | None = None
+    # Logging knobs
+    log_format: str | None = None  # text | json
+    log_level: str | None = None   # DEBUG|INFO|WARNING|ERROR|CRITICAL
 
 
 def _ensure_dir(path: str) -> None:
@@ -60,6 +63,8 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
         llm_model=os.getenv("LLM_MODEL"),
         llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "0")) or None,
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0") or 0) or None,
+        log_format=os.getenv("LOG_FORMAT"),
+        log_level=os.getenv("LOG_LEVEL"),
     )
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -86,6 +91,9 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
                 base.llm_temperature = float(data["llm_temperature"]) if data["llm_temperature"] is not None else None
             except Exception:
                 pass
+        # Logging knobs
+        base.log_format = data.get("log_format", base.log_format)
+        base.log_level = data.get("log_level", base.log_level)
     except FileNotFoundError:
         pass
     return base
@@ -104,6 +112,8 @@ def save_settings(settings: Settings, path: str = DEFAULT_PATH) -> None:
         "llm_model": settings.llm_model,
         "llm_max_tokens": settings.llm_max_tokens,
         "llm_temperature": settings.llm_temperature,
+        "log_format": settings.log_format,
+        "log_level": settings.log_level,
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
