@@ -87,16 +87,18 @@ def create_app() -> FastAPI:
     # WS action broadcast set
     app.state.action_sockets = set()
 
-    # LLM configuration from environment (defaults to mock/offline)
-    llm_cfg = LLMConfig(
-        provider=os.getenv("LLM_PROVIDER", "mock"),
-        base_url=os.getenv("LLM_BASE_URL", "http://vllm:8000"),
-        model=os.getenv("LLM_MODEL", "meta-llama/Llama-3.1-8B-Instruct"),
-        api_key=os.getenv("LLM_API_KEY"),
-        max_tokens=int(os.getenv("LLM_MAX_TOKENS", "512")),
-        temperature=float(os.getenv("LLM_TEMPERATURE", "0.2")),
-    )
+    # LLM configuration: prefer UI settings where present, fallback to env
+    def build_llm_config_from_settings(stg: Settings) -> LLMConfig:
+        return LLMConfig(
+            provider=(stg.llm_provider or os.getenv("LLM_PROVIDER") or "mock"),
+            base_url=(stg.llm_base_url or os.getenv("LLM_BASE_URL") or "http://vllm:8000"),
+            model=(stg.llm_model or os.getenv("LLM_MODEL") or "meta-llama/Llama-3.1-8B-Instruct"),
+            api_key=os.getenv("LLM_API_KEY"),
+            max_tokens=(stg.llm_max_tokens or int(os.getenv("LLM_MAX_TOKENS", "512"))),
+            temperature=(stg.llm_temperature or float(os.getenv("LLM_TEMPERATURE", "0.2"))),
+        )
 
+    llm_cfg = build_llm_config_from_settings(settings)
     llm = LLMClient(llm_cfg)
     net_tools = NetworkTools()
     rag_tools = RAGTools()
@@ -942,6 +944,11 @@ def create_app() -> FastAPI:
         admin_token: str = Form(""),
         zabbix_token: str = Form(""),
         sandvine_token: str = Form(""),
+        llm_provider: str = Form("") ,
+        llm_base_url: str = Form(""),
+        llm_model: str = Form(""),
+        llm_max_tokens: int = Form(0),
+        llm_temperature: float = Form(0.0),
         z_device_id: str = Form("host"),
         z_problem: str = Form("name"),
         z_severity: str = Form("severity"),
@@ -964,6 +971,12 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
         settings.zabbix_token = zabbix_token
         settings.sandvine_token = sandvine_token
+        # LLM knobs (non-secret)
+        settings.llm_provider = (llm_provider or None)
+        settings.llm_base_url = (llm_base_url or None)
+        settings.llm_model = (llm_model or None)
+        settings.llm_max_tokens = (llm_max_tokens or None)
+        settings.llm_temperature = (llm_temperature or None)
         settings.zabbix_mapping.device_id = z_device_id
         settings.zabbix_mapping.problem = z_problem
         settings.zabbix_mapping.severity = z_severity
@@ -977,6 +990,12 @@ def create_app() -> FastAPI:
         settings.sandvine_mapping.latency_ms = s_latency
         settings.sandvine_mapping.packet_loss = s_loss
         save_settings(settings)
+        # Reconfigure LLM client live (safe: config-only)
+        try:
+            new_cfg = build_llm_config_from_settings(settings)
+            llm.cfg = new_cfg
+        except Exception:
+            pass
         try:
             from .db import get_user_by_identity, log_audit
             sub = request.session.get("auth_sub")

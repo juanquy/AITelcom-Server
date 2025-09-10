@@ -33,6 +33,30 @@
     <h1>Telcom AI Server – Settings</h1>
     <form method="post" action="/ui/save">
       <div class="section">
+        <h2>LLM</h2>
+        <div class="grid">
+          <label>Provider</label>
+          <select name="llm_provider">
+            {% set prov = settings.llm_provider or '' %}
+            {% set prov = prov or (None) %}
+            <option value="">(default)</option>
+            <option value="mock" {% if settings.llm_provider=='mock' %}selected{% endif %}>mock</option>
+            <option value="ollama" {% if settings.llm_provider=='ollama' %}selected{% endif %}>ollama</option>
+            <option value="vllm" {% if settings.llm_provider=='vllm' %}selected{% endif %}>vllm</option>
+          </select>
+          <label>Base URL</label>
+          <input type="text" name="llm_base_url" value="{{ settings.llm_base_url or '' }}" placeholder="e.g., http://host:11434 or http://vllm:8000" />
+          <label>Model</label>
+          <input type="text" name="llm_model" value="{{ settings.llm_model or '' }}" placeholder="e.g., llama3.1:latest" />
+          <label>Max tokens</label>
+          <input type="text" name="llm_max_tokens" value="{{ settings.llm_max_tokens or '' }}" />
+          <label>Temperature</label>
+          <input type="text" name="llm_temperature" value="{{ settings.llm_temperature or '' }}" />
+        </div>
+        <small>Secrets like API keys should remain in environment variables (e.g., LLM_API_KEY). These non-secret knobs can be edited here; restarts not required.</small>
+      </div>
+
+      <div class="section">
         <h2>Admin</h2>
         <div class="grid">
           <label for="admin_token">Admin UI Token</label>

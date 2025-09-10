@@ -34,6 +34,12 @@ class Settings:
     sandvine_token: str = ""
     zabbix_mapping: ZabbixMapping = ZabbixMapping()
     sandvine_mapping: SandvineMapping = SandvineMapping()
+    # LLM non-secret knobs (editable via UI)
+    llm_provider: str | None = None
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_max_tokens: int | None = None
+    llm_temperature: float | None = None
 
 
 def _ensure_dir(path: str) -> None:
@@ -48,6 +54,12 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
         admin_ui_token=os.getenv("ADMIN_UI_TOKEN", ""),
         zabbix_token=os.getenv("ZABBIX_WEBHOOK_TOKEN", ""),
         sandvine_token=os.getenv("SANDVINE_INGEST_TOKEN", ""),
+        # Prefer env as initial defaults for LLM knobs
+        llm_provider=os.getenv("LLM_PROVIDER"),
+        llm_base_url=os.getenv("LLM_BASE_URL"),
+        llm_model=os.getenv("LLM_MODEL"),
+        llm_max_tokens=int(os.getenv("LLM_MAX_TOKENS", "0")) or None,
+        llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0") or 0) or None,
     )
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -60,6 +72,20 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
             base.zabbix_mapping = ZabbixMapping(**data["zabbix_mapping"])  # type: ignore
         if "sandvine_mapping" in data:
             base.sandvine_mapping = SandvineMapping(**data["sandvine_mapping"])  # type: ignore
+        # LLM knobs (optional in file)
+        base.llm_provider = data.get("llm_provider", base.llm_provider)
+        base.llm_base_url = data.get("llm_base_url", base.llm_base_url)
+        base.llm_model = data.get("llm_model", base.llm_model)
+        if "llm_max_tokens" in data:
+            try:
+                base.llm_max_tokens = int(data["llm_max_tokens"]) if data["llm_max_tokens"] is not None else None
+            except Exception:
+                pass
+        if "llm_temperature" in data:
+            try:
+                base.llm_temperature = float(data["llm_temperature"]) if data["llm_temperature"] is not None else None
+            except Exception:
+                pass
     except FileNotFoundError:
         pass
     return base
@@ -73,7 +99,11 @@ def save_settings(settings: Settings, path: str = DEFAULT_PATH) -> None:
         "sandvine_token": settings.sandvine_token,
         "zabbix_mapping": asdict(settings.zabbix_mapping),
         "sandvine_mapping": asdict(settings.sandvine_mapping),
+        "llm_provider": settings.llm_provider,
+        "llm_base_url": settings.llm_base_url,
+        "llm_model": settings.llm_model,
+        "llm_max_tokens": settings.llm_max_tokens,
+        "llm_temperature": settings.llm_temperature,
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
-
