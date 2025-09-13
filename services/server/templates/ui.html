@@ -80,6 +80,16 @@
       </div>
 
       <div class="section">
+        <h2>Runtime Config (read-only)</h2>
+        <pre style="white-space: pre-wrap; font-size: 13px;">{{ effective | tojson(indent=2) }}</pre>
+        <form method="post" action="/ui/reset" style="margin-top: 10px;">
+          <label for="admin_token_reset">Admin UI Token</label>
+          <input type="password" id="admin_token_reset" name="admin_token" placeholder="required to reset" />
+          <div class="actions"><button type="submit" onclick="return confirm('Reset LLM/Logging to defaults (env)?')">Reset to defaults</button></div>
+        </form>
+      </div>
+
+      <div class="section">
         <h2>Admin</h2>
         <div class="grid">
           <label for="admin_token">Admin UI Token</label>

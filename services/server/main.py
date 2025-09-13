@@ -119,6 +119,25 @@ def create_app() -> FastAPI:
             temperature=(stg.llm_temperature or float(os.getenv("LLM_TEMPERATURE", "0.2"))),
         )
 
+    def effective_config(stg: Settings) -> Dict[str, Any]:
+        llm_eff = build_llm_config_from_settings(stg)
+        fmt = (getattr(stg, 'log_format', None) or os.getenv("LOG_FORMAT") or "text").lower()
+        lvl = (getattr(stg, 'log_level', None) or os.getenv("LOG_LEVEL") or "INFO").upper()
+        return {
+            "llm": {
+                "provider": llm_eff.provider,
+                "base_url": llm_eff.base_url,
+                "model": llm_eff.model,
+                "max_tokens": llm_eff.max_tokens,
+                "temperature": llm_eff.temperature,
+                "has_api_key": bool(os.getenv("LLM_API_KEY")),
+            },
+            "logging": {
+                "format": fmt,
+                "level": lvl,
+            },
+        }
+
     llm_cfg = build_llm_config_from_settings(settings)
     llm = LLMClient(llm_cfg)
     net_tools = NetworkTools()
@@ -954,6 +973,7 @@ def create_app() -> FastAPI:
                 "request": request,
                 "is_admin": is_admin(request),
                 "settings": settings,
+                "effective": effective_config(settings),
                 "zabbix_preview": request.session.get("zabbix_preview"),
                 "sandvine_preview": request.session.get("sandvine_preview"),
                 "correlate_preview": request.session.get("correlate_preview"),
@@ -1039,6 +1059,57 @@ def create_app() -> FastAPI:
         except Exception:
             pass
         return RedirectResponse(url="/ui", status_code=303)
+
+    @app.post("/ui/reset")
+    async def ui_reset(request: Request, admin_token: str = Form("")) -> RedirectResponse:
+        # Admin/Token check
+        if not is_admin(request):
+            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
+                settings.admin_ui_token,
+                os.getenv("ADMIN_UI_TOKEN"),
+            ):
+                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
+        # Clear non-secret settings to fallback to env defaults
+        settings.llm_provider = None
+        settings.llm_base_url = None
+        settings.llm_model = None
+        settings.llm_max_tokens = None
+        settings.llm_temperature = None
+        settings.log_format = None
+        settings.log_level = None
+        save_settings(settings)
+        # Reconfigure clients
+        try:
+            new_cfg = build_llm_config_from_settings(settings)
+            llm.cfg = new_cfg
+        except Exception:
+            pass
+        try:
+            _apply_logging(settings)
+        except Exception:
+            pass
+        # Audit
+        try:
+            from .db import get_user_by_identity, log_audit
+            sub = request.session.get("auth_sub")
+            prov = request.session.get("auth_provider")
+            if sub and prov:
+                u = get_user_by_identity(sub, prov)
+                if u:
+                    log_audit(u.id, "settings_reset", target="/ui/reset")
+        except Exception:
+            pass
+        return RedirectResponse(url="/ui", status_code=303)
+
+    @app.get("/debug/config")
+    async def debug_config() -> Dict[str, Any]:
+        cfg = effective_config(settings)
+        # Add masked hints for other sensitive envs
+        cfg["secrets"] = {
+            "LLM_API_KEY": bool(os.getenv("LLM_API_KEY")),
+            "ENTRA_CLIENT_SECRET": bool(os.getenv("ENTRA_CLIENT_SECRET")),
+        }
+        return cfg
 
     # --- Profile HTML UI ---
     @app.get("/profile", response_class=HTMLResponse)
