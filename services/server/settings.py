@@ -43,6 +43,9 @@ class Settings:
     # Logging knobs
     log_format: str | None = None  # text | json
     log_level: str | None = None   # DEBUG|INFO|WARNING|ERROR|CRITICAL
+    # Speech services
+    stt_base_url: str | None = None
+    tts_base_url: str | None = None
 
 
 def _ensure_dir(path: str) -> None:
@@ -65,6 +68,8 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
         llm_temperature=float(os.getenv("LLM_TEMPERATURE", "0") or 0) or None,
         log_format=os.getenv("LOG_FORMAT"),
         log_level=os.getenv("LOG_LEVEL"),
+        stt_base_url=os.getenv("STT_BASE_URL"),
+        tts_base_url=os.getenv("TTS_BASE_URL"),
     )
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -94,6 +99,9 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
         # Logging knobs
         base.log_format = data.get("log_format", base.log_format)
         base.log_level = data.get("log_level", base.log_level)
+        # Speech services
+        base.stt_base_url = data.get("stt_base_url", base.stt_base_url)
+        base.tts_base_url = data.get("tts_base_url", base.tts_base_url)
     except FileNotFoundError:
         pass
     return base
@@ -114,6 +122,8 @@ def save_settings(settings: Settings, path: str = DEFAULT_PATH) -> None:
         "llm_temperature": settings.llm_temperature,
         "log_format": settings.log_format,
         "log_level": settings.log_level,
+        "stt_base_url": settings.stt_base_url,
+        "tts_base_url": settings.tts_base_url,
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)

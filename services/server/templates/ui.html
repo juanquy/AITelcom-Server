@@ -80,6 +80,17 @@
       </div>
 
       <div class="section">
+        <h2>Speech Services</h2>
+        <div class="grid">
+          <label>STT Base URL</label>
+          <input type="text" name="stt_base_url" value="{{ settings.stt_base_url or '' }}" placeholder="e.g., http://stt:8081" />
+          <label>TTS Base URL</label>
+          <input type="text" name="tts_base_url" value="{{ settings.tts_base_url or '' }}" placeholder="e.g., http://tts:8082" />
+        </div>
+        <small>Optional speech services. Leave blank to disable.</small>
+      </div>
+
+      <div class="section">
         <h2>Runtime Config (read-only)</h2>
         <pre style="white-space: pre-wrap; font-size: 13px;">{{ effective | tojson(indent=2) }}</pre>
         <form method="post" action="/ui/reset" style="margin-top: 10px;">

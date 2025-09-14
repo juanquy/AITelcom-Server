@@ -136,6 +136,10 @@ def create_app() -> FastAPI:
                 "format": fmt,
                 "level": lvl,
             },
+            "speech": {
+                "stt_base_url": (getattr(stg, 'stt_base_url', None) or os.getenv('STT_BASE_URL') or None),
+                "tts_base_url": (getattr(stg, 'tts_base_url', None) or os.getenv('TTS_BASE_URL') or None),
+            },
         }
 
     llm_cfg = build_llm_config_from_settings(settings)
@@ -181,7 +185,7 @@ def create_app() -> FastAPI:
         except Exception as e:
             out["db"] = {"ok": False, "error": str(e)}
         # STT
-        stt_url = os.getenv("STT_BASE_URL")
+        stt_url = getattr(settings, 'stt_base_url', None) or os.getenv("STT_BASE_URL")
         if stt_url:
             try:
                 import httpx
@@ -193,7 +197,7 @@ def create_app() -> FastAPI:
         else:
             out["stt"] = {"ok": False, "configured": False}
         # TTS
-        tts_url = os.getenv("TTS_BASE_URL")
+        tts_url = getattr(settings, 'tts_base_url', None) or os.getenv("TTS_BASE_URL")
         if tts_url:
             try:
                 import httpx
@@ -930,7 +934,7 @@ def create_app() -> FastAPI:
     # --- STT forwarder ---
     @app.post("/stt")
     async def stt_endpoint(request: Request) -> Dict[str, Any]:
-        stt_url = os.getenv("STT_BASE_URL")
+        stt_url = getattr(settings, 'stt_base_url', None) or os.getenv("STT_BASE_URL")
         if not stt_url:
             raise HTTPException(status_code=501, detail="STT not configured")
         form = await request.form()
@@ -951,7 +955,7 @@ def create_app() -> FastAPI:
 
     @app.post("/tts")
     async def tts_endpoint(payload: Dict[str, Any]) -> Response:
-        tts_url = os.getenv("TTS_BASE_URL")
+        tts_url = getattr(settings, 'tts_base_url', None) or os.getenv("TTS_BASE_URL")
         if not tts_url:
             raise HTTPException(status_code=501, detail="TTS not configured")
         import httpx
@@ -993,6 +997,8 @@ def create_app() -> FastAPI:
         llm_model: str = Form(""),
         llm_max_tokens: int = Form(0),
         llm_temperature: float = Form(0.0),
+        stt_base_url: str = Form(""),
+        tts_base_url: str = Form(""),
         z_device_id: str = Form("host"),
         z_problem: str = Form("name"),
         z_severity: str = Form("severity"),
@@ -1024,6 +1030,9 @@ def create_app() -> FastAPI:
         settings.llm_model = (llm_model or None)
         settings.llm_max_tokens = (llm_max_tokens or None)
         settings.llm_temperature = (llm_temperature or None)
+        # Speech services
+        settings.stt_base_url = (stt_base_url or settings.stt_base_url)
+        settings.tts_base_url = (tts_base_url or settings.tts_base_url)
         settings.zabbix_mapping.device_id = z_device_id
         settings.zabbix_mapping.problem = z_problem
         settings.zabbix_mapping.severity = z_severity
