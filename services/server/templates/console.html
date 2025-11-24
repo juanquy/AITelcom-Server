@@ -185,9 +185,10 @@
     <h3>Zabbix Charts</h3>
     <div style="margin-bottom:8px; font-size:13px; display:flex; gap:8px;">
       <input id="z_items" placeholder="Item IDs (comma-sep)" style="flex:1; padding:8px;" />
-      <button id="z_load">Load</button>
+      <button id="z_load" onclick="loadZabbix()">Load</button>
+      <button id="z_test" onclick="testZabbixData()" class="secondary" style="padding:8px 12px;">Test Data</button>
     </div>
-    <div id="c_zabbix" style="height:100%; width:100%;"></div>
+    <div id="c_zabbix" style="min-height:300px; width:100%;"></div>
   </div>
   <div class="panel">
     <h3>Session & Preferences</h3>
@@ -283,6 +284,11 @@
   }
   function dtf() { try { return new Intl.DateTimeFormat(USER_LOCALE || 'en-US', { timeZone: USER_TZ || 'UTC', hour: '2-digit', minute: '2-digit', month: 'short', day: '2-digit' }); } catch { return new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit' }); } }
 
+
+
+  // Zabbix Charts
+
+
   async function loadTraffic() {
     const r = await fetch('/charts/traffic?window_minutes=60');
     const j = await r.json();
@@ -312,6 +318,7 @@
       series: [{ type: 'bar', data: vals, itemStyle: { borderRadius: [4, 4, 0, 0] } }]
     });
   }
+
   async function send() {
     const i = document.getElementById('msg');
     const reply = document.getElementById('reply');
@@ -510,7 +517,7 @@
     qs('p_tts').onchange = e => savePref('pref_tts', e.target.checked);
     qs('p_btts').onchange = e => savePref('pref_browser_tts', e.target.checked);
     // Alerts prefs
-    const setPref = (key, elid) => qs(elid).onchange = e => localStorage.setItem(key, e.target.checked ? '1' : '0');
+
     // Initialize alert prefs
     qs('p_mute').checked = get('pref_mute_alerts', '0') === '1';
     qs('p_ndb').checked = get('pref_notify_db', '1') === '1';
@@ -735,46 +742,10 @@
         },
         {
           name: 'links', type: 'lines', coordinateSystem: 'geo', data: lines,
-          lineStyle: { width: 2, opacity: 0.6 }
         }
       ]
     });
   })();
-  // Zabbix Charts
-  document.addEventListener('DOMContentLoaded', () => {
-    const btn = document.getElementById('z_load');
-    if (btn) {
-      btn.onclick = async () => {
-        const ids = document.getElementById('z_items').value;
-        if (!ids) return;
-        try {
-          const r = await fetch(`/api/zabbix/history?item_ids=${ids}&limit=100`);
-          if (!r.ok) throw new Error('Failed to fetch');
-          const j = await r.json();
-          const el = document.getElementById('c_zabbix');
-          const chart = echarts.init(el, 'dark');
-          // Group by itemid
-          const series = {};
-          (j.history || []).forEach(pt => {
-            if (!series[pt.itemid]) series[pt.itemid] = [];
-            series[pt.itemid].push([parseInt(pt.clock) * 1000, parseFloat(pt.value)]);
-          });
-          chart.setOption({
-            backgroundColor: 'transparent',
-            tooltip: { trigger: 'axis' },
-            xAxis: { type: 'time', splitLine: { show: false } },
-            yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } } },
-            grid: { top: 30, bottom: 30, left: 40, right: 20 },
-            series: Object.keys(series).map(k => ({
-              name: `Item ${k}`,
-              type: 'line',
-              data: series[k].sort((a, b) => a[0] - b[0])
-            }))
-          });
-        } catch (e) { console.error(e); alert('Error loading Zabbix data'); }
-      };
-    }
-  });
   // Health summary refresher
   (function healthLoop() {
     const el = document.getElementById('svc_health');
@@ -839,5 +810,96 @@
     }
     step();
   })();
+</script>
+<script>
+  // Zabbix Charts Isolated Script
+  window.testZabbixData = async () => {
+    const ids = document.getElementById('z_items').value;
+    if (!ids) { alert('Please enter Item IDs first'); return; }
+    try {
+      const r = await fetch(`/api/zabbix/history?item_ids=${ids}&limit=10`);
+      if (!r.ok) throw new Error('Failed to fetch: ' + r.status);
+      const j = await r.json();
+      const count = (j.history || []).length;
+      if (count > 0) {
+        alert(`SUCCESS: Received ${count} data points.\nFirst point: ${JSON.stringify(j.history[0])}`);
+      } else {
+        alert('SUCCESS: Connected to Zabbix, but received 0 data points for these items.');
+      }
+    } catch (e) {
+      alert('ERROR: Could not fetch data.\n' + e.message);
+    }
+  };
+
+  window.loadZabbix = async () => {
+    if (typeof echarts === 'undefined') {
+      console.error('Echarts library not loaded!');
+      alert('Echarts library not loaded! Check console.');
+      return;
+    }
+
+    const ids = document.getElementById('z_items').value;
+    if (!ids) {
+      alert('Please enter Item IDs');
+      return;
+    }
+
+    const el = document.getElementById('c_zabbix');
+    el.style.minHeight = '300px';
+
+    // Show loading state safely
+    if (echarts && !echarts.getInstanceByDom(el)) {
+      el.innerHTML = '<div style="padding:20px; color:#ccc;">Loading Zabbix data...</div>';
+    }
+
+    try {
+      const r = await fetch(`/api/zabbix/history?item_ids=${ids}&limit=100`);
+      if (!r.ok) throw new Error('Failed to fetch');
+      const j = await r.json();
+
+      // Clear loading text
+      if (echarts && !echarts.getInstanceByDom(el)) el.innerHTML = '';
+
+      let chart = echarts.getInstanceByDom(el);
+      if (!chart) {
+        try {
+          chart = echarts.init(el, 'dark');
+        } catch (initErr) {
+          console.error('Echarts init failed:', initErr);
+          throw initErr;
+        }
+      }
+
+      const series = {};
+      (j.history || []).forEach(pt => {
+        if (!series[pt.itemid]) series[pt.itemid] = [];
+        series[pt.itemid].push([parseInt(pt.clock) * 1000, parseFloat(pt.value)]);
+      });
+
+      if (Object.keys(series).length === 0) {
+        alert('No data found for these items');
+      }
+
+      const seriesList = Object.keys(series).map(k => ({
+        name: `Item ${k}`,
+        type: 'line',
+        data: series[k].sort((a, b) => a[0] - b[0]),
+        showSymbol: true,
+        symbolSize: 8,
+        lineStyle: { width: 3 }
+      }));
+
+      const option = {
+        backgroundColor: 'rgba(0, 0, 0, 0.3)',
+        tooltip: { trigger: 'axis' },
+        xAxis: { type: 'time', splitLine: { show: false } },
+        yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } } },
+        grid: { top: 30, bottom: 30, left: 40, right: 20 },
+        series: seriesList
+      };
+
+      chart.setOption(option);
+    } catch (e) { console.error(e); alert('Error loading Zabbix data: ' + e.message); }
+  };
 </script>
 {% endblock %}
