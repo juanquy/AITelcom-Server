@@ -183,17 +183,28 @@
   </div>
   <div class="panel" style="grid-column:1 / span 2">
     <h3>Zabbix Charts</h3>
-    <div style="margin-bottom:8px; font-size:13px; display:flex; gap:8px;">
-      <select id="z_items" multiple style="flex:1; padding:8px; min-height:60px;">
-        <option value="">Loading items...</option>
-      </select>
-      <div style="display:flex; flex-direction:column; gap:4px;">
-        <button id="z_load" onclick="loadZabbix()">Load Selected</button>
-        <button id="z_test" onclick="testZabbixData()" class="secondary" style="padding:8px 12px;">Test Data</button>
+    <div style="margin-bottom:12px; display:flex; gap:12px; align-items:flex-start;">
+      <div style="flex:1;">
+        <div style="margin-bottom:8px; display:flex; gap:8px; align-items:center;">
+          <input type="text" id="z_search" placeholder="Search items..."
+            style="flex:1; padding:6px 8px; font-size:13px;" />
+          <button onclick="selectAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Select
+            All</button>
+          <button onclick="clearAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Clear
+            All</button>
+        </div>
+        <div id="z_items_container"
+          style="max-height:200px; overflow-y:auto; border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:8px; background:rgba(0,0,0,0.2);">
+          <div style="color:#94a3b8; font-size:13px; padding:8px;">Loading items...</div>
+        </div>
+        <div style="font-size:11px; color:#94a3b8; margin-top:6px;">
+          <span id="z_selected_count">0</span> items selected
+        </div>
       </div>
-    </div>
-    <div style="font-size:11px; color:#94a3b8; margin-bottom:8px;">
-      Hold Ctrl/Cmd to select multiple items
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <button id="z_load" onclick="loadZabbix()">Load Selected</button>
+        <button id="z_test" onclick="testZabbixData()" class="secondary">Test Data</button>
+      </div>
     </div>
     <div id="c_zabbix" style="min-height:300px; width:100%;"></div>
   </div>
@@ -268,14 +279,111 @@
   </div>
 </div>
 
-<div class="chat-bar">
-  <input id="msg" placeholder="Ask the agent. e.g., 'Investigate latency at site-12 last 30m'" />
-  <button onclick="send()">Send</button>
-  <button id="mic" class="secondary">🎙️</button>
+<!-- Floating Agent Chat Widget -->
+<div id="floating-chat" class="floating-chat-widget">
+  <div class="chat-header" onclick="toggleChat()">
+    <span>💬 Agent Chat</span>
+    <button id="chat-toggle-btn" class="chat-toggle">−</button>
+  </div>
+  <div id="chat-body" class="chat-body">
+    <div id="reply"
+      style="max-height:200px; overflow-y:auto; padding:8px; font-size:0.9rem; color:#cbd5e1; margin-bottom:8px;"></div>
+    <div style="display:flex; gap:4px; margin-bottom:8px;">
+      <button id="speak" class="secondary" style="flex:1;">🔊 Speak</button>
+    </div>
+    <div style="display:flex; gap:4px;">
+      <input id="msg" placeholder="Ask the agent..." style="flex:1;" />
+      <button onclick="send()">Send</button>
+      <button id="mic" class="secondary">🎙️</button>
+    </div>
+  </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
+<style>
+  .floating-chat-widget {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    width: 400px;
+    max-width: calc(100vw - 40px);
+    background: linear-gradient(135deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+    z-index: 1000;
+    backdrop-filter: blur(10px);
+    transition: all 0.3s ease;
+  }
+
+  .chat-header {
+    padding: 12px 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px 12px 0 0;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    user-select: none;
+  }
+
+  .chat-header span {
+    font-weight: 600;
+    color: #cbd5e1;
+    font-size: 14px;
+  }
+
+  .chat-toggle {
+    background: none;
+    border: none;
+    color: #cbd5e1;
+    font-size: 20px;
+    cursor: pointer;
+    padding: 0;
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 4px;
+    transition: background 0.2s;
+  }
+
+  .chat-toggle:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  .chat-body {
+    padding: 12px;
+    max-height: 400px;
+    overflow: hidden;
+    transition: max-height 0.3s ease, padding 0.3s ease;
+  }
+
+  .chat-body.minimized {
+    max-height: 0;
+    padding: 0 12px;
+  }
+
+  .floating-chat-widget.minimized {
+    width: 200px;
+  }
+</style>
+
+<script>
+  function toggleChat() {
+    const body = document.getElementById('chat-body');
+    const btn = document.getElementById('chat-toggle-btn');
+    const widget = document.getElementById('floating-chat');
+
+    body.classList.toggle('minimized');
+    widget.classList.toggle('minimized');
+    btn.textContent = body.classList.contains('minimized') ? '+' : '−';
+  }
+</script>
+
 <script>
   // Intl date formatter using profile locale/timezone if available
   let USER_LOCALE = 'en-US';
@@ -821,40 +929,81 @@
 <script>
   // Zabbix Charts Isolated Script
 
-  // Load available items on page load
-  (async () => {
-    const select = document.getElementById('z_items');
+  let zabbixItems = [];  // Store all items globally
+
+  // Load available items on page load (with small delay to ensure session is ready)
+  setTimeout(async () => {
+    const container = document.getElementById('z_items_container');
     try {
       const r = await fetch('/api/zabbix/items');
       if (!r.ok) {
-        select.innerHTML = '<option value="">Failed to load items</option>';
+        container.innerHTML = '<div style="color:#ef4444; padding:8px;">Failed to load items</div>';
+        console.error('Failed to load Zabbix items:', r.status, r.statusText);
         return;
       }
       const j = await r.json();
-      const items = j.items || [];
+      zabbixItems = j.items || [];
 
-      if (items.length === 0) {
-        select.innerHTML = '<option value="">No items found</option>';
+      if (zabbixItems.length === 0) {
+        container.innerHTML = '<div style="color:#94a3b8; padding:8px;">No items found</div>';
         return;
       }
 
-      select.innerHTML = items.map(item =>
-        `<option value="${item.itemid}">${item.label}</option>`
-      ).join('');
+      renderZabbixItems();
+
+      // Add search functionality
+      document.getElementById('z_search').addEventListener('input', (e) => {
+        renderZabbixItems(e.target.value.toLowerCase());
+      });
     } catch (e) {
       console.error('Failed to load Zabbix items:', e);
-      select.innerHTML = '<option value="">Error loading items</option>';
+      container.innerHTML = '<div style="color:#ef4444; padding:8px;">Error loading items</div>';
     }
-  })();
+  }, 500);  // 500ms delay to ensure session is established
+
+  function renderZabbixItems(searchTerm = '') {
+    const container = document.getElementById('z_items_container');
+    const filtered = searchTerm
+      ? zabbixItems.filter(item => item.label.toLowerCase().includes(searchTerm))
+      : zabbixItems;
+
+    if (filtered.length === 0) {
+      container.innerHTML = '<div style="color:#94a3b8; padding:8px;">No matching items</div>';
+      return;
+    }
+
+    container.innerHTML = filtered.map(item => `
+      <label style="display:block; padding:4px 0; cursor:pointer; font-size:13px;">
+        <input type="checkbox" class="z-item-checkbox" value="${item.itemid}" onchange="updateZabbixCount()" style="margin-right:8px;">
+        <span style="color:#cbd5e1;">${item.label}</span>
+      </label>
+    `).join('');
+
+    updateZabbixCount();
+  }
+
+  function updateZabbixCount() {
+    const checked = document.querySelectorAll('.z-item-checkbox:checked').length;
+    document.getElementById('z_selected_count').textContent = checked;
+  }
+
+  function selectAllZabbix() {
+    document.querySelectorAll('.z-item-checkbox').forEach(cb => cb.checked = true);
+    updateZabbixCount();
+  }
+
+  function clearAllZabbix() {
+    document.querySelectorAll('.z-item-checkbox').forEach(cb => cb.checked = false);
+    updateZabbixCount();
+  }
 
   window.testZabbixData = async () => {
-    const select = document.getElementById('z_items');
-    const selectedOptions = Array.from(select.selectedOptions);
-    if (selectedOptions.length === 0) {
+    const checked = Array.from(document.querySelectorAll('.z-item-checkbox:checked'));
+    if (checked.length === 0) {
       alert('Please select at least one item first');
       return;
     }
-    const ids = selectedOptions.map(opt => opt.value).join(',');
+    const ids = checked.map(cb => cb.value).join(',');
 
     try {
       const r = await fetch(`/api/zabbix/history?item_ids=${ids}&limit=10`);
@@ -878,13 +1027,12 @@
       return;
     }
 
-    const select = document.getElementById('z_items');
-    const selectedOptions = Array.from(select.selectedOptions);
-    if (selectedOptions.length === 0) {
+    const checked = Array.from(document.querySelectorAll('.z-item-checkbox:checked'));
+    if (checked.length === 0) {
       alert('Please select at least one item');
       return;
     }
-    const ids = selectedOptions.map(opt => opt.value).join(',');
+    const ids = checked.map(cb => cb.value).join(',');
 
     const el = document.getElementById('c_zabbix');
     el.style.minHeight = '300px';

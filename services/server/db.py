@@ -146,14 +146,23 @@ class AsnRegistryModel(Base):
 
 
 class UserModel(Base):
+    """User accounts for authentication and authorization."""
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    subject: Mapped[str] = mapped_column(String(255), index=True)
-    provider: Mapped[str] = mapped_column(String(64), index=True)
+    # For local auth
+    username: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)  # bcrypt hash, null for SSO users
+    # For SSO auth
+    subject: Mapped[str] = mapped_column(String(255), index=True)  # username or SSO subject
+    provider: Mapped[str] = mapped_column(String(64), index=True, default="local")  # local, entra
+    entra_oid: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)  # Entra Object ID
+    # Common fields
     email: Mapped[str | None] = mapped_column(String(255), nullable=True, index=True)
     role: Mapped[str] = mapped_column(String(32), default="user")
+    is_active: Mapped[bool] = mapped_column(Integer, default=1)  # SQLite doesn't have native boolean
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
 
 
 class UserProfileModel(Base):
@@ -203,6 +212,7 @@ class LlmLogModel(Base):
     prompt_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     completion_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
 
 
 _engine = None
@@ -580,3 +590,131 @@ def recent_sandvine(limit: int = 100) -> List[dict]:
                 }
             )
         return out
+
+
+# --- User Management Functions ---
+
+import bcrypt
+
+
+def hash_password(password: str) -> str:
+    """Hash a password using bcrypt."""
+    return bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+
+
+def verify_password(password: str, password_hash: str) -> bool:
+    """Verify a password against a bcrypt hash."""
+    return bcrypt.checkpw(password.encode('utf-8'), password_hash.encode('utf-8'))
+
+
+def create_user(username: str, password: str | None, email: str | None = None, 
+                role: str = "user", auth_provider: str = "local", 
+                display_name: str | None = None, entra_oid: str | None = None) -> UserModel:
+    """Create a new user in the database."""
+    engine = get_engine()
+    with Session(engine) as s:
+        user = UserModel(
+            username=username if auth_provider == "local" else None,
+            subject=username,  # Use username as subject for local users
+            password_hash=hash_password(password) if password else None,
+            email=email,
+            role=role,
+            provider=auth_provider,
+            entra_oid=entra_oid,
+            is_active=True,
+            created_at=datetime.utcnow(),
+            last_login_at=datetime.utcnow()
+        )
+        s.add(user)
+        s.commit()
+        s.refresh(user)
+        return user
+
+
+def get_user_by_username(username: str) -> UserModel | None:
+    """Get a user by username."""
+    engine = get_engine()
+    with Session(engine) as s:
+        return s.query(UserModel).filter(UserModel.username == username).first()
+
+
+def get_user_by_email(email: str) -> UserModel | None:
+    """Get a user by email."""
+    engine = get_engine()
+    with Session(engine) as s:
+        return s.query(UserModel).filter(UserModel.email == email).first()
+
+
+def get_user_by_entra_oid(oid: str) -> UserModel | None:
+    """Get a user by Entra Object ID."""
+    engine = get_engine()
+    with Session(engine) as s:
+        return s.query(UserModel).filter(UserModel.entra_oid == oid).first()
+
+
+def get_user_by_id(user_id: int) -> UserModel | None:
+    """Get a user by ID."""
+    engine = get_engine()
+    with Session(engine) as s:
+        return s.query(UserModel).filter(UserModel.id == user_id).first()
+
+
+def update_user_last_login(user_id: int) -> None:
+    """Update user's last login timestamp."""
+    engine = get_engine()
+    with Session(engine) as s:
+        user = s.query(UserModel).filter(UserModel.id == user_id).first()
+        if user:
+            user.last_login_at = datetime.utcnow()
+            s.commit()
+
+
+def list_users(limit: int = 100, offset: int = 0, role: str | None = None, 
+               provider: str | None = None, search: str | None = None) -> List[UserModel]:
+    """List users with optional filtering."""
+    engine = get_engine()
+    with Session(engine) as s:
+        q = s.query(UserModel)
+        if role:
+            q = q.filter(UserModel.role == role)
+        if provider:
+            q = q.filter(UserModel.auth_provider == provider)
+        if search:
+            q = q.filter(
+                (UserModel.username.like(f"%{search}%")) | 
+                (UserModel.email.like(f"%{search}%"))
+            )
+        return q.order_by(UserModel.created_at.desc()).limit(limit).offset(offset).all()
+
+
+def update_user(user_id: int, **kwargs) -> UserModel | None:
+    """Update user fields."""
+    engine = get_engine()
+    with Session(engine) as s:
+        user = s.query(UserModel).filter(UserModel.id == user_id).first()
+        if not user:
+            return None
+        
+        # Handle password separately
+        if 'password' in kwargs:
+            user.password_hash = hash_password(kwargs.pop('password'))
+        
+        for key, value in kwargs.items():
+            if hasattr(user, key):
+                setattr(user, key, value)
+        
+        s.commit()
+        s.refresh(user)
+        return user
+
+
+def delete_user(user_id: int) -> bool:
+    """Delete a user."""
+    engine = get_engine()
+    with Session(engine) as s:
+        user = s.query(UserModel).filter(UserModel.id == user_id).first()
+        if not user:
+            return False
+        s.delete(user)
+        s.commit()
+        return True

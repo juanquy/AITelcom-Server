@@ -3,7 +3,10 @@ from fastapi import Request, HTTPException
 from datetime import datetime, timedelta
 from typing import Dict
 
+from .db import get_user_by_username, verify_password, update_user_last_login
 
+
+# Keep env vars as fallback for initial setup only
 ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
 USER_USERNAME = os.getenv("USER_USERNAME", "user")
@@ -11,21 +14,39 @@ USER_PASSWORD = os.getenv("USER_PASSWORD", "user123")
 
 
 def login_user(request: Request, username: str, password: str) -> str:
-    role = ""
+    """Authenticate user against database."""
+    user = get_user_by_username(username)
+    
+    if user and user.is_active:
+        # Database user - verify password hash
+        if user.password_hash and verify_password(password, user.password_hash):
+            request.session["auth_user"] = user.username or user.subject
+            request.session["auth_role"] = user.role
+            request.session["auth_provider"] = user.provider
+            request.session["user_id"] = user.id
+            update_user_last_login(user.id)
+            return user.role
+    
+    # Fallback to env vars for backward compatibility (will be removed after migration)
     if username == ADMIN_USERNAME and password == ADMIN_PASSWORD:
-        role = "admin"
+        request.session["auth_user"] = username
+        request.session["auth_role"] = "admin"
+        request.session["auth_provider"] = "local"
+        return "admin"
     elif username == USER_USERNAME and password == USER_PASSWORD:
-        role = "user"
-    else:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    request.session["auth_user"] = username
-    request.session["auth_role"] = role
-    return role
+        request.session["auth_user"] = username
+        request.session["auth_role"] = "user"
+        request.session["auth_provider"] = "local"
+        return "user"
+    
+    raise HTTPException(status_code=401, detail="Invalid credentials")
 
 
 def logout_user(request: Request) -> None:
     request.session.pop("auth_user", None)
     request.session.pop("auth_role", None)
+    request.session.pop("auth_provider", None)
+    request.session.pop("user_id", None)
 
 
 def require_admin(request: Request) -> None:

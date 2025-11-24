@@ -19,3 +19,4 @@ junos-eznc
 napalm-sros
 pytest==8.3.2
 pytest-asyncio==0.23.8
+bcrypt==4.2.1
