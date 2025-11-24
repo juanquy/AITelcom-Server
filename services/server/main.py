@@ -12,6 +12,7 @@ from .integrations.sandvine import SandvineMetric
 from .correlation import correlate
 from .integrations.zabbix_client import ZabbixClient
 from .webhooks.zabbix import parse_payload as parse_zabbix_webhook
+
 from .state import (
     add_zabbix_events,
     add_sandvine_metrics,
@@ -33,6 +34,7 @@ from .metrics import (
     correlation_duration_seconds,
 )
 from .auth import login_user, logout_user, require_admin, is_admin, check_login_backoff, record_login_failure, record_login_success
+from .db import create_user, update_user, delete_user, list_users
 from .agent.tools import build_registry
 from .agent.orchestrator import AgentOrchestrator
 import yaml
@@ -55,6 +57,19 @@ class CorrelateRequest(BaseModel):
     sandvine_metrics: list[SandvineMetric]
     site_map: Dict[str, str]
     window_sec: int = 300
+
+
+class UserCreate(BaseModel):
+    username: str
+    password: str
+    email: str
+    role: str = "user"
+
+
+class UserUpdate(BaseModel):
+    email: Optional[str] = None
+    password: Optional[str] = None
+    role: Optional[str] = None
 
 
 def create_app() -> FastAPI:
@@ -438,6 +453,60 @@ def create_app() -> FastAPI:
         return {"metrics": [m.model_dump() for m in metrics]}
 
     # --- Auth + UI ---
+
+    # --- Admin User Management ---
+    @app.get("/admin/users", response_class=HTMLResponse)
+    async def admin_users_page(request: Request, q: str = "", role: str = "", provider: str = "", page: int = 1, page_size: int = 25) -> HTMLResponse:
+        require_admin(request)
+        from fastapi.templating import Jinja2Templates
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        
+        offset = (page - 1) * page_size
+        users = list_users(limit=page_size, offset=offset, role=role or None, provider=provider or None, search=q or None)
+        
+        # Simple pagination check
+        has_next = len(users) == page_size
+        has_prev = page > 1
+        
+        return templates.TemplateResponse("admin_users.html", {
+            "request": request, 
+            "rows": users, 
+            "q": q, 
+            "role": role, 
+            "provider": provider, 
+            "page": page, 
+            "page_size": page_size,
+            "has_next": has_next, 
+            "has_prev": has_prev,
+            "is_admin": True
+        })
+
+    @app.post("/admin/users/create")
+    async def admin_create_user(request: Request, username: str = Form(...), password: str = Form(...), email: str = Form(...), role: str = Form(...)) -> RedirectResponse:
+        require_admin(request)
+        try:
+            create_user(username=username, password=password, email=email, role=role, auth_provider="local")
+        except Exception:
+            pass # Handle duplicate or error
+        return RedirectResponse(url="/admin/users", status_code=303)
+
+    @app.post("/admin/users/{user_id}/update")
+    async def admin_update_user(request: Request, user_id: int, email: str = Form(...), role: str = Form(...), password: str = Form(None)) -> RedirectResponse:
+        require_admin(request)
+        update_user(user_id, email=email, role=role, password=password if password else None)
+        return RedirectResponse(url="/admin/users", status_code=303)
+
+    @app.post("/admin/users/{user_id}/delete")
+    async def admin_delete_user(request: Request, user_id: int) -> RedirectResponse:
+        require_admin(request)
+        delete_user(user_id)
+        return RedirectResponse(url="/admin/users", status_code=303)
+    
+    @app.post("/admin/users/role")
+    async def admin_change_role(request: Request, user_id: int = Form(...), role: str = Form(...)) -> RedirectResponse:
+        require_admin(request)
+        update_user(user_id, role=role)
+        return RedirectResponse(url="/admin/users", status_code=303)
 
     # --- Entra ID (OIDC) ---
     def _oauth():

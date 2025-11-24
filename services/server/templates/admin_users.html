@@ -1,101 +1,95 @@
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>Admin – Users</title>
-  <style>
-    body { font-family: system-ui, Arial, sans-serif; margin: 0; }
-    header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #eee; }
-    header nav a.active { font-weight: 700; text-decoration: underline; }
-    .wrap { max-width: 1000px; margin: 0 auto; padding: 16px; }
-    table { width:100%; border-collapse: collapse; font-size: 13px; }
-    th, td { border-bottom: 1px solid #eee; padding: 6px 8px; text-align:left; }
-    form.inline { display:flex; gap:8px; align-items:center; margin-bottom:12px; }
-    input, select { padding:6px 8px; }
-    button { padding:6px 10px; }
-  </style>
-</head>
-<body>
-  <header>
-    <div><strong>Admin – Users</strong></div>
-    <nav>
-      <a href="/overview" {% if request.url.path=='/' or request.url.path.startswith('/overview') %}class="active"{% endif %}>Overview</a>
-      · <a href="/console" {% if request.url.path.startswith('/console') %}class="active"{% endif %}>Console</a>
-      · <a href="/profile" {% if request.url.path.startswith('/profile') %}class="active"{% endif %}>Profile</a>
-      · {% if is_admin %}<a href="/ui" {% if request.url.path.startswith('/ui') %}class="active"{% endif %}>Settings</a> · {% endif %}<a href="/admin/audit" {% if request.url.path.startswith('/admin/audit') %}class="active"{% endif %}>Audit</a> · <a href="/logout">Logout</a>
-    </nav>
-  </header>
-  <div class="wrap">
-    <form class="inline" method="get" id="f_users">
-      <input name="q" value="{{ q }}" placeholder="Search email/subject" />
-      <select name="role"><option value="">role</option><option value="admin" {% if role=='admin' %}selected{% endif %}>admin</option><option value="user" {% if role=='user' %}selected{% endif %}>user</option></select>
-      <select name="provider"><option value="">provider</option><option value="entra" {% if provider=='entra' %}selected{% endif %}>entra</option><option value="local" {% if provider=='local' %}selected{% endif %}>local</option></select>
-      <select name="page_size" title="Page size">
-        <option value="25" {% if page_size==25 %}selected{% endif %}>25</option>
-        <option value="50" {% if page_size==50 %}selected{% endif %}>50</option>
-        <option value="100" {% if page_size==100 %}selected{% endif %}>100</option>
-        <option value="200" {% if page_size==200 %}selected{% endif %}>200</option>
+{% extends "base.html" %}
+
+{% block head %}
+<style>
+  .form-section form {
+    max-width: 400px;
+  }
+
+  .edit-form input,
+  .edit-form select {
+    max-width: 300px;
+  }
+</style>
+{% endblock %}
+
+{% block content %}
+<h2>Admin – User Management</h2>
+
+<!-- Create New User -->
+<div class="form-section">
+  <h3>Create New User</h3>
+  <form method="post" action="/admin/users/create">
+    <label>Username<input type="text" name="username" required></label>
+    <label>Password<input type="password" name="password" required></label>
+    <label>Email<input type="email" name="email" required></label>
+    <label>Role
+      <select name="role">
+        <option value="user">User</option>
+        <option value="admin">Admin</option>
       </select>
-      <button type="submit">Filter</button>
-    </form>
-    <form method="post" action="/admin/users/role" style="margin-bottom:12px;" id="f_role">
-      <input name="user_id" placeholder="User ID" style="width:100px;" />
-      <select name="role"><option value="user">user</option><option value="admin">admin</option></select>
-      <button type="submit">Change Role</button>
-      <a href="/admin/users.csv?q={{ q }}&role={{ role }}&provider={{ provider }}&page={{ page }}&page_size={{ page_size }}" style="margin-left:10px;">Export CSV</a>
-      <a href="/admin/users.csv?q={{ q }}&role={{ role }}&provider={{ provider }}&all=1" style="margin-left:10px;">Export All CSV</a>
-    </form>
-    <table>
-      <thead><tr><th>ID</th><th>Email</th><th>Subject</th><th>Provider</th><th>Role</th><th>Last Login</th></tr></thead>
-      <tbody>
-        {% for r in rows %}
-        <tr>
-          <td>{{ r[0] }}</td>
-          <td>{{ r[1] or '' }}</td>
-          <td>{{ r[2] }}</td>
-          <td>{{ r[3] }}</td>
-          <td>{{ r[4] }}</td>
-          <td>{{ r[5] }}</td>
-        </tr>
-        {% endfor %}
-        {% if not rows %}<tr><td colspan="6">No users found.</td></tr>{% endif %}
-      </tbody>
-    </table>
-    <div style="margin-top:10px; display:flex; gap:10px;">
-      {% if has_prev %}
-      <a href="/admin/users?q={{ q }}&role={{ role }}&provider={{ provider }}&page={{ page-1 }}&page_size={{ page_size }}">← Prev</a>
-      {% endif %}
-      {% if has_next %}
-      <a href="/admin/users?q={{ q }}&role={{ role }}&provider={{ provider }}&page={{ page+1 }}&page_size={{ page_size }}">Next →</a>
-      {% endif %}
-      <div style="margin-left:auto; font-size:12px; color:#666;">Page {{ page }} | Page size {{ page_size }}</div>
-    </div>
-  </div>
-  <script>
-    // Timezone/locale formatting for last login times (column 6)
-    (async function(){
-      let loc='en-US', tz='UTC';
-      try { const r=await fetch('/me/profile'); if (r.ok) { const j=await r.json(); loc=j.profile?.locale||loc; tz=j.profile?.timezone||tz; } } catch{}
-      const fmt = (()=>{ try { return new Intl.DateTimeFormat(loc, { timeZone: tz, month:'short', day:'2-digit', hour:'2-digit', minute:'2-digit' }); } catch { return new Intl.DateTimeFormat('en-US'); }})();
-      document.querySelectorAll('table tbody tr').forEach(tr=>{ const td=tr.querySelector('td:nth-child(6)'); if (!td) return; try { const d=new Date(td.textContent.trim()); if (!isNaN(d)) td.textContent = fmt.format(d); } catch{} });
-    })();
-    // Debounce filter inputs
-    (function(){
-      const f = document.getElementById('f_users'); let t;
-      const trigger = ()=>{ clearTimeout(t); t=setTimeout(()=>f.submit(), 400); };
-      f.querySelectorAll('input[name="q"]').forEach(el=>el.addEventListener('input', trigger));
-      f.querySelectorAll('select').forEach(el=>el.addEventListener('change', trigger));
-    })();
-    // Confirm role change
-    (function(){
-      const fr = document.getElementById('f_role');
-      fr.addEventListener('submit', (e)=>{
-        const id = fr.querySelector('input[name="user_id"]').value.trim();
-        const role = fr.querySelector('select[name="role"]').value;
-        if (!id) { e.preventDefault(); alert('Enter a user ID'); return; }
-        if (!confirm(`Change role of user ${id} to ${role}?`)) { e.preventDefault(); }
-      });
-    })();
-  </script>
-</body>
-</html>
+    </label>
+    <button type="submit" class="secondary">Create</button>
+  </form>
+</div>
+
+<!-- Users Table -->
+<table class="admin-table" style="width:100%; border-collapse:collapse; margin-top:1rem;">
+  <thead>
+    <tr>
+      <th>ID</th>
+      <th>Email</th>
+      <th>Subject</th>
+      <th>Provider</th>
+      <th>Role</th>
+      <th>Last Login</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.id }}</td>
+      <td>{{ row.email }}</td>
+      <td>{{ row.subject }}</td>
+      <td>{{ row.provider }}</td>
+      <td>{{ row.role }}</td>
+      <td>{{ row.last_login_at or "-" }}</td>
+      <td class="actions">
+        <button type="button" onclick="toggleEdit({{ row.id }})">Edit</button>
+        <form method="post" action="/admin/users/{{ row.id }}/delete" style="display:inline;">
+          <button type="submit" class="secondary"
+            onclick="return confirm('Delete user {{ row.email }}?');">Delete</button>
+        </form>
+      </td>
+    </tr>
+    <tr id="edit-form-{{ row.id }}" class="edit-form" style="display:none;">
+      <td colspan="7">
+        <form method="post" action="/admin/users/{{ row.id }}/update">
+          <label>Email<input type="email" name="email" value="{{ row.email }}" required></label>
+          <label>Password (leave blank to keep)</label>
+          <input type="password" name="password" placeholder="New password">
+          <label>Role
+            <select name="role">
+              <option value="user" {% if row.role=='user' %}selected{% endif %}>User</option>
+              <option value="admin" {% if row.role=='admin' %}selected{% endif %}>Admin</option>
+            </select>
+          </label>
+          <button type="submit" class="secondary">Save</button>
+          <button type="button" onclick="toggleEdit({{ row.id }})">Cancel</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+  function toggleEdit(id) {
+    const el = document.getElementById('edit-form-' + id);
+    if (el) {
+      el.style.display = (el.style.display === 'table-row') ? 'none' : 'table-row';
+    }
+  }
+</script>
+{% endblock %}

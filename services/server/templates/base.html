@@ -84,6 +84,7 @@
         .brand span {
             background: linear-gradient(to right, #818cf8, #c084fc);
             -webkit-background-clip: text;
+            background-clip: text;
             -webkit-text-fill-color: transparent;
         }
 
@@ -274,6 +275,8 @@
             <a href="/profile" {% if request.url.path.startswith('/profile') %}class="active" {% endif %}>Profile</a>
             {% if is_admin %}
             <a href="/ui" {% if request.url.path.startswith('/ui') %}class="active" {% endif %}>Settings</a>
+            <a href="/admin/users" {% if request.url.path.startswith('/admin/users') %}class="active" {% endif %}>Admin
+                Users</a>
             {% endif %}
             <a href="/logout">Logout</a>
         </nav>

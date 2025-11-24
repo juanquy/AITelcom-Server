@@ -128,156 +128,204 @@
   is_admin else 'user') }}, provider: {{ auth_provider or 'local' }})
 </div>
 
-<div class="console-grid">
-  <div class="panel">
-    <h3>Aggregate Traffic (last 60m)</h3>
-    <div id="c_traffic" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Active Alarms by Severity (last 60m)</h3>
-    <div id="c_alarms" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Latency Percentiles (last 60m)</h3>
-    <div id="c_latency" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Top Interfaces by Avg bps (last 60m)</h3>
-    <div id="c_topif" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Interfaces: Errors+Discards (top 10)</h3>
-    <div id="c_errdisc" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Availability (Synthetic)</h3>
-    <div id="c_avail" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>BGP Sessions (up/down)</h3>
-    <div id="c_bgp" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Incidents Timeline (latest)</h3>
-    <div id="c_inc" style="height:100%; overflow:auto;"></div>
-  </div>
-  <div class="panel">
-    <h3>Flow: Top Apps (last 60m)</h3>
-    <div id="c_topapps" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Flow: Top ASNs (last 60m)</h3>
-    <div id="c_topasn" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel" style="grid-column:1 / span 2">
-    <h3>Flow: Sankey (App → ASN)</h3>
-    <div id="c_sankey" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel" style="grid-column:1 / span 2">
-    <h3>Availability Heatmap (per site, last 24h)</h3>
-    <div id="c_heat" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel" style="grid-column:1 / span 2">
-    <h3>Site Map</h3>
-    <div id="c_map" style="height:100%; width:100%;"></div>
-  </div>
-  <div class="panel" style="grid-column:1 / span 2">
-    <h3>Zabbix Charts</h3>
-    <div style="margin-bottom:12px; display:flex; gap:12px; align-items:flex-start;">
-      <div style="flex:1;">
-        <div style="margin-bottom:8px; display:flex; gap:8px; align-items:center;">
-          <input type="text" id="z_search" placeholder="Search items..."
-            style="flex:1; padding:6px 8px; font-size:13px;" />
-          <button onclick="selectAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Select
-            All</button>
-          <button onclick="clearAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Clear
-            All</button>
-        </div>
-        <div id="z_items_container"
-          style="max-height:200px; overflow-y:auto; border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:8px; background:rgba(0,0,0,0.2);">
-          <div style="color:#94a3b8; font-size:13px; padding:8px;">Loading items...</div>
-        </div>
-        <div style="font-size:11px; color:#94a3b8; margin-top:6px;">
-          <span id="z_selected_count">0</span> items selected
-        </div>
-      </div>
-      <div style="display:flex; flex-direction:column; gap:6px;">
-        <button id="z_load" onclick="loadZabbix()">Load Selected</button>
-        <button id="z_test" onclick="testZabbixData()" class="secondary">Test Data</button>
-      </div>
+<!-- Tab Navigation -->
+<div class="tab-navigation">
+  <button class="tab-btn active" data-tab="monitoring" onclick="switchTab('monitoring')">
+    <span class="tab-icon">📊</span>
+    <span class="tab-label">Live Monitoring</span>
+  </button>
+  <button class="tab-btn" data-tab="flow" onclick="switchTab('flow')">
+    <span class="tab-icon">🌊</span>
+    <span class="tab-label">Flow Analytics</span>
+  </button>
+  <button class="tab-btn" data-tab="historical" onclick="switchTab('historical')">
+    <span class="tab-icon">📈</span>
+    <span class="tab-label">Historical & Maps</span>
+  </button>
+  <button class="tab-btn" data-tab="agent" onclick="switchTab('agent')">
+    <span class="tab-icon">🤖</span>
+    <span class="tab-label">Agent & Actions</span>
+  </button>
+  <button class="tab-btn" data-tab="settings" onclick="switchTab('settings')">
+    <span class="tab-icon">⚙️</span>
+    <span class="tab-label">Settings</span>
+  </button>
+</div>
+
+<!-- Tab 1: Live Monitoring -->
+<div class="tab-content active" data-tab-content="monitoring">
+  <div class="console-grid">
+    <div class="panel">
+      <h3>Aggregate Traffic (last 60m)</h3>
+      <div id="c_traffic" style="height:100%; width:100%;"></div>
     </div>
-    <div id="c_zabbix" style="min-height:300px; width:100%;"></div>
-  </div>
-  <div class="panel">
-    <h3>Session & Preferences</h3>
-    <div style="font-size:0.9rem; color:#cbd5e1; line-height:1.6;">
-      <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
-      <div><strong>Role:</strong> {{ auth_role or ('admin' if is_admin else 'user') }}</div>
-      <div><strong>Provider:</strong> {{ auth_provider or 'local' }}</div>
-      <hr style="border-color: rgba(255,255,255,0.1);" />
-      <label><input type="checkbox" id="p_stream" /> Use WebSocket streaming</label>
-      <label><input type="checkbox" id="p_tts" /> Enable TTS (server)</label>
-      <label><input type="checkbox" id="p_btts" /> Use browser TTS (SpeechSynthesis)</label>
-      <small>Preferences are saved locally in your browser.</small>
-      <hr style="border-color: rgba(255,255,255,0.1);" />
-      <div style="margin-bottom:6px;"><strong>Alerts</strong></div>
-      <label><input type="checkbox" id="p_mute" /> Mute all alerts</label>
-      <label><input type="checkbox" id="p_ndb" /> Notify DB</label>
-      <label><input type="checkbox" id="p_nstt" /> Notify STT</label>
-      <label><input type="checkbox" id="p_ntts" /> Notify TTS</label>
-      <label><input type="checkbox" id="p_nflow" /> Notify Flow</label>
-      <small>Alerts show toasts and browser notifications on health changes.</small>
-      <hr style="border-color: rgba(255,255,255,0.1);" />
-      <div><strong>Input device (Mic):</strong> <select id="mic_dev" style="margin-top:4px;"></select></div>
-      <div><strong>Output device (Speaker):</strong> <select id="spk_dev" style="margin-top:4px;"></select>
-        <small>(requires Chrome over HTTPS)</small>
-      </div>
-      <div style="margin-top:12px; display:flex; gap:8px;">
-        <input id="tts_text" placeholder="Test TTS text" style="flex:1;" value="Testing one two three" />
-        <button id="tts_test">Test TTS</button>
-      </div>
+    <div class="panel">
+      <h3>Active Alarms by Severity (last 60m)</h3>
+      <div id="c_alarms" style="height:100%; width:100%;"></div>
     </div>
-  </div>
-  <div class="panel">
-    <h3>Service Health</h3>
-    <div id="svc_health" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
-  </div>
-  <div class="panel">
-    <h3>LLM Metrics (last 60m)</h3>
-    <div id="llm_metrics" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
-  </div>
-  <div class="panel">
-    <h3>Profile</h3>
-    <div style="font-size:0.9rem; color:#cbd5e1; line-height:1.6;">
-      <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
-      <div><strong>Role:</strong> {{ auth_role or ('admin' if is_admin else 'user') }}</div>
-      <div><strong>Provider:</strong> {{ auth_provider or 'local' }}</div>
-      <div style="margin-top:12px;"><a href="/profile">Open Profile →</a></div>
+    <div class="panel">
+      <h3>Latency Percentiles (last 60m)</h3>
+      <div id="c_latency" style="height:100%; width:100%;"></div>
     </div>
-  </div>
-  <div class="panel" style="grid-column:1 / span 2">
-    <h3>Agent Reply</h3>
-    <div id="reply"></div>
-    <div style="margin-top:10px;"><button id="speak" class="secondary">🔊 Speak</button></div>
-  </div>
-  <div class="panel" style="grid-column:1 / span 2">
-    <h3>Agent Timeline</h3>
-    <div id="timeline"
-      style="font-family: ui-monospace, monospace; white-space: pre-wrap; padding:6px 8px; color:#94a3b8; font-size:0.85rem;">
+    <div class="panel">
+      <h3>Top Interfaces by Avg bps (last 60m)</h3>
+      <div id="c_topif" style="height:100%; width:100%;"></div>
     </div>
-  </div>
-  <div class="panel" style="grid-column:1 / span 2">
-    <h3>Pending Actions</h3>
-    <div id="actions_toolbar" style="margin-bottom:12px; display:flex; gap:8px;">
-      <button class="af secondary" data-status="all">All</button>
-      <button class="af secondary" data-status="pending">Pending</button>
-      <button class="af secondary" data-status="approved">Approved</button>
-      <button class="af secondary" data-status="denied">Denied</button>
-      <button class="af secondary" data-status="executed">Executed</button>
+    <div class="panel">
+      <h3>Interfaces: Errors+Discards (top 10)</h3>
+      <div id="c_errdisc" style="height:100%; width:100%;"></div>
     </div>
-    <div id="actions" style="font-size:0.9rem; color:#cbd5e1;"></div>
+    <div class="panel">
+      <h3>Availability (Synthetic)</h3>
+      <div id="c_avail" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel">
+      <h3>BGP Sessions (up/down)</h3>
+      <div id="c_bgp" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel">
+      <h3>Incidents Timeline (latest)</h3>
+      <div id="c_inc" style="height:100%; overflow:auto;"></div>
+    </div>
   </div>
 </div>
+<!-- End Tab 1: Live Monitoring -->
+
+<!-- Tab 2: Flow Analytics -->
+<div class="tab-content" data-tab-content="flow">
+  <div class="console-grid">
+    <div class="panel">
+      <h3>Flow: Top Apps (last 60m)</h3>
+      <div id="c_topapps" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel">
+      <h3>Flow: Top ASNs (last 60m)</h3>
+      <div id="c_topasn" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Flow: Sankey (App → ASN)</h3>
+      <div id="c_sankey" style="height:100%; width:100%;"></div>
+    </div>
+  </div>
+</div>
+<!-- End Tab 2: Flow Analytics -->
+
+<!-- Tab 3: Historical & Maps -->
+<div class="tab-content" data-tab-content="historical">
+  <div class="console-grid">
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Availability Heatmap (per site, last 24h)</h3>
+      <div id="c_heat" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Site Map</h3>
+      <div id="c_map" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Zabbix Charts</h3>
+      <div style="margin-bottom:12px; display:flex; gap:12px; align-items:flex-start;">
+        <div style="flex:1;">
+          <div style="margin-bottom:8px; display:flex; gap:8px; align-items:center;">
+            <input type="text" id="z_search" placeholder="Search items..."
+              style="flex:1; padding:6px 8px; font-size:13px;" />
+            <button onclick="selectAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Select
+              All</button>
+            <button onclick="clearAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Clear
+              All</button>
+          </div>
+          <div id="z_items_container"
+            style="max-height:200px; overflow-y:auto; border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:8px; background:rgba(0,0,0,0.2);">
+            <div style="color:#94a3b8; font-size:13px; padding:8px;">Loading items...</div>
+          </div>
+          <div style="font-size:11px; color:#94a3b8; margin-top:6px;">
+            <span id="z_selected_count">0</span> items selected
+          </div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:6px;">
+          <button id="z_load" onclick="loadZabbix()">Load Selected</button>
+          <button id="z_test" onclick="testZabbixData()" class="secondary">Test Data</button>
+        </div>
+      </div>
+      <div id="c_zabbix" style="min-height:300px; width:100%;"></div>
+    </div>
+  </div>
+</div>
+<!-- End Tab 3: Historical & Maps -->
+
+<!-- Tab 4: Agent & Actions -->
+<div class="tab-content" data-tab-content="agent">
+  <div class="console-grid">
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Agent Reply</h3>
+      <div id="reply"></div>
+      <div style="margin-top:10px;"><button id="speak" class="secondary">🔊 Speak</button></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Agent Timeline</h3>
+      <div id="timeline"
+        style="font-family: ui-monospace, monospace; white-space: pre-wrap; padding:6px 8px; color:#94a3b8; font-size:0.85rem;">
+      </div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Pending Actions</h3>
+      <div id="actions_toolbar" style="margin-bottom:12px; display:flex; gap:8px;">
+        <button class="af secondary" data-status="all">All</button>
+        <button class="af secondary" data-status="pending">Pending</button>
+        <button class="af secondary" data-status="approved">Approved</button>
+        <button class="af secondary" data-status="denied">Denied</button>
+        <button class="af secondary" data-status="executed">Executed</button>
+      </div>
+      <div id="actions" style="font-size:0.9rem; color:#cbd5e1;"></div>
+    </div>
+  </div>
+</div>
+<!-- End Tab 4: Agent & Actions -->
+
+<!-- Tab 5: Settings -->
+<div class="tab-content" data-tab-content="settings">
+  <div class="console-grid">
+    <div class="panel">
+      <h3>Session & Preferences</h3>
+      <div style="font-size:0.9rem; color:#cbd5e1; line-height:1.6;">
+        <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
+        <div><strong>Role:</strong> {{ auth_role or ('admin' if is_admin else 'user') }}</div>
+        <div><strong>Provider:</strong> {{ auth_provider or 'local' }}</div>
+        <hr style="border-color: rgba(255,255,255,0.1);" />
+        <label><input type="checkbox" id="p_stream" /> Use WebSocket streaming</label>
+        <label><input type="checkbox" id="p_tts" /> Enable TTS (server)</label>
+        <label><input type="checkbox" id="p_btts" /> Use browser TTS (SpeechSynthesis)</label>
+        <small>Preferences are saved locally in your browser.</small>
+        <hr style="border-color: rgba(255,255,255,0.1);" />
+        <div style="margin-bottom:6px;"><strong>Alerts</strong></div>
+        <label><input type="checkbox" id="p_mute" /> Mute all alerts</label>
+        <label><input type="checkbox" id="p_ndb" /> Notify DB</label>
+        <label><input type="checkbox" id="p_nstt" /> Notify STT</label>
+        <label><input type="checkbox" id="p_ntts" /> Notify TTS</label>
+        <label><input type="checkbox" id="p_nflow" /> Notify Flow</label>
+        <small>Alerts show toasts and browser notifications on health changes.</small>
+        <hr style="border-color: rgba(255,255,255,0.1);" />
+        <div><strong>Input device (Mic):</strong> <select id="mic_dev" style="margin-top:4px;"></select></div>
+        <div><strong>Output device (Speaker):</strong> <select id="spk_dev" style="margin-top:4px;"></select>
+          <small>(requires Chrome over HTTPS)</small>
+        </div>
+        <div style="margin-top:12px; display:flex; gap:8px;">
+          <input id="tts_text" placeholder="Test TTS text" style="flex:1;" value="Testing one two three" />
+          <button id="tts_test">Test TTS</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Service Health</h3>
+      <div id="svc_health" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
+    </div>
+    <div class="panel">
+      <h3>LLM Metrics (last 60m)</h3>
+      <div id="llm_metrics" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
+    </div>
+    <!-- Profile panel removed - redundant with /profile page -->
+  </div>
+</div>
+<!-- End Tab 5: Settings -->
 
 <!-- Floating Agent Chat Widget -->
 <div id="floating-chat" class="floating-chat-widget">
@@ -287,7 +335,8 @@
   </div>
   <div id="chat-body" class="chat-body">
     <div id="reply"
-      style="max-height:200px; overflow-y:auto; padding:8px; font-size:0.9rem; color:#cbd5e1; margin-bottom:8px;"></div>
+      style="max-height:200px; overflow-y:auto; padding:8px; font-size:0.9rem; color:#cbd5e1; margin-bottom:8px;">
+    </div>
     <div style="display:flex; gap:4px; margin-bottom:8px;">
       <button id="speak" class="secondary" style="flex:1;">🔊 Speak</button>
     </div>
@@ -298,6 +347,59 @@
     </div>
   </div>
 </div>
+<style>
+  /* Tab navigation styles */
+  .tab-navigation {
+    display: flex;
+    gap: 8px;
+    margin: 12px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    padding-bottom: 4px;
+  }
+
+  .tab-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border: none;
+    color: #cbd5e1;
+    padding: 6px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.9rem;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .tab-btn.active {
+    background: rgba(255, 255, 255, 0.15);
+    font-weight: 600;
+  }
+
+  .tab-content {
+    display: none;
+  }
+
+  .tab-content.active {
+    display: block;
+  }
+</style>
+
+<script>
+  // Persist active tab in localStorage
+  function switchTab(tab) {
+    const tabs = document.querySelectorAll('.tab-btn');
+    const contents = document.querySelectorAll('.tab-content');
+    tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+    contents.forEach(c => c.classList.toggle('active', c.dataset.tabContent === tab));
+    localStorage.setItem('activeConsoleTab', tab);
+  }
+  // On load, restore saved tab or default to monitoring
+  document.addEventListener('DOMContentLoaded', () => {
+    const saved = localStorage.getItem('activeConsoleTab') || 'monitoring';
+    switchTab(saved);
+  });
+</script>
+
 {% endblock %}
 
 {% block scripts %}

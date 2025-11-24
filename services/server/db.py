@@ -659,6 +659,36 @@ def get_user_by_id(user_id: int) -> UserModel | None:
         return s.query(UserModel).filter(UserModel.id == user_id).first()
 
 
+
+def upsert_user(subject: str, provider: str, email: str | None = None, role: str | None = None) -> int:
+    """Create or update a user (for SSO/Auto-provisioning). Returns user_id."""
+    engine = get_engine()
+    with Session(engine) as s:
+        user = s.query(UserModel).filter(UserModel.subject == subject, UserModel.provider == provider).first()
+        if user:
+            # Update existing
+            if email:
+                user.email = email
+            if role:
+                user.role = role
+            user.last_login_at = datetime.utcnow()
+        else:
+            # Create new
+            user = UserModel(
+                subject=subject,
+                provider=provider,
+                email=email,
+                role=role or "user",
+                is_active=True,
+                created_at=datetime.utcnow(),
+                last_login_at=datetime.utcnow()
+            )
+            s.add(user)
+        s.commit()
+        s.refresh(user)
+        return user.id
+
+
 def update_user_last_login(user_id: int) -> None:
     """Update user's last login timestamp."""
     engine = get_engine()
@@ -678,7 +708,7 @@ def list_users(limit: int = 100, offset: int = 0, role: str | None = None,
         if role:
             q = q.filter(UserModel.role == role)
         if provider:
-            q = q.filter(UserModel.auth_provider == provider)
+            q = q.filter(UserModel.provider == provider)
         if search:
             q = q.filter(
                 (UserModel.username.like(f"%{search}%")) | 
