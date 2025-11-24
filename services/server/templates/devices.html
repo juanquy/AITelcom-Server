@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col">
+            <h1 class="display-6">Device Management</h1>
+            <p class="text-muted">Manage your network inventory for direct polling (Napalm).</p>
+        </div>
+        <div class="col-auto">
+            <button class="btn btn-danger me-2" id="deleteSelectedBtn" onclick="deleteSelected()" style="display:none;">
+                <i class="bi bi-trash"></i> Delete Selected
+            </button>
+            <button class="btn btn-primary" onclick="openAddModal()">
+                <i class="bi bi-plus-lg"></i> Add Device
+            </button>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width: 40px;">
+                                <input type="checkbox" id="selectAll" onchange="toggleSelectAll()">
+                            </th>
+                            <th>Hostname</th>
+                            <th>Driver</th>
+                            <th>Username</th>
+                            <th>Password</th>
+                            <th>Secret</th>
+                            <th class="text-end">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="deviceList">
+                        <!-- Populated by JS -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Add/Edit Modal -->
+<div class="modal fade" id="deviceModal" tabindex="-1">
+    <div class="modal-dialog modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTitle">Add Device</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="deviceForm">
+                    <input type="hidden" id="editIndex">
+                    <div class="mb-2">
+                        <label class="form-label small">Hostname / IP</label>
+                        <input type="text" class="form-control form-control-sm" id="d_host" required
+                            placeholder="192.168.1.1" style="max-width: 250px;">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small">Driver</label>
+                        <select class="form-select form-select-sm" id="d_driver" required style="max-width: 250px;">
+                            <option value="ios">Cisco IOS</option>
+                            <option value="junos">Juniper Junos</option>
+                            <option value="eos">Arista EOS</option>
+                            <option value="nxos">Cisco NX-OS</option>
+                            <option value="iosxr">Cisco IOS-XR</option>
+                        </select>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small">Username</label>
+                        <input type="text" class="form-control form-control-sm" id="d_user" required
+                            style="max-width: 250px;">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small">Password</label>
+                        <input type="password" class="form-control form-control-sm" id="d_pass" required
+                            style="max-width: 250px;">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small">Secret (Optional)</label>
+                        <input type="password" class="form-control form-control-sm" id="d_secret"
+                            placeholder="Enable secret" style="max-width: 250px;">
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="button" class="btn btn-primary" onclick="saveDevice()">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+    let devices = [];
+    let modal;
+
+    document.addEventListener('DOMContentLoaded', () => {
+        modal = new bootstrap.Modal(document.getElementById('deviceModal'));
+        loadDevices();
+    });
+
+    async function loadDevices() {
+        try {
+            const r = await fetch('/api/devices');
+            const j = await r.json();
+            devices = j.devices || [];
+            render();
+        } catch (e) {
+            alert('Failed to load devices: ' + e);
+        }
+    }
+
+    function render() {
+        const tbody = document.getElementById('deviceList');
+        tbody.innerHTML = '';
+        devices.forEach((d, i) => {
+            const tr = document.createElement('tr');
+            const secret = d.optional_args && d.optional_args.secret ? '********' : '<span class="text-muted">-</span>';
+            tr.innerHTML = `
+      <td><input type="checkbox" class="device-checkbox" data-index="${i}" onchange="updateDeleteButton()"></td>
+      <td><span class="fw-bold">${d.hostname}</span></td>
+      <td><span class="badge bg-secondary">${d.driver}</span></td>
+      <td>${d.username}</td>
+      <td>********</td>
+      <td>${secret}</td>
+      <td class="text-end">
+        <button class="btn btn-sm btn-outline-primary me-1" onclick="editDevice(${i})" title="Edit device">
+          <i class="bi bi-pencil"></i> Edit
+        </button>
+        <button class="btn btn-sm btn-outline-danger" onclick="deleteDevice(${i})" title="Delete device">
+          <i class="bi bi-trash"></i> Delete
+        </button>
+      </td>
+    `;
+            tbody.appendChild(tr);
+        });
+        updateDeleteButton();
+    }
+
+    function toggleSelectAll() {
+        const selectAll = document.getElementById('selectAll');
+        const checkboxes = document.querySelectorAll('.device-checkbox');
+        checkboxes.forEach(cb => cb.checked = selectAll.checked);
+        updateDeleteButton();
+    }
+
+    function updateDeleteButton() {
+        const checkboxes = document.querySelectorAll('.device-checkbox:checked');
+        const btn = document.getElementById('deleteSelectedBtn');
+        btn.style.display = checkboxes.length > 0 ? 'inline-block' : 'none';
+        document.getElementById('selectAll').checked =
+            checkboxes.length === document.querySelectorAll('.device-checkbox').length && checkboxes.length > 0;
+    }
+
+    async function deleteSelected() {
+        const checkboxes = document.querySelectorAll('.device-checkbox:checked');
+        if (checkboxes.length === 0) return;
+
+        if (!confirm(`Are you sure you want to delete ${checkboxes.length} device(s)?`)) return;
+
+        const indices = Array.from(checkboxes).map(cb => parseInt(cb.dataset.index)).sort((a, b) => b - a);
+        indices.forEach(i => devices.splice(i, 1));
+
+        await pushUpdate();
+        document.getElementById('selectAll').checked = false;
+    }
+    function openAddModal() {
+        document.getElementById('modalTitle').innerText = 'Add Device';
+        document.getElementById('deviceForm').reset();
+        document.getElementById('editIndex').value = '-1';
+        modal.show();
+    }
+
+    function editDevice(i) {
+        const d = devices[i];
+        document.getElementById('modalTitle').innerText = 'Edit Device';
+        document.getElementById('d_host').value = d.hostname;
+        document.getElementById('d_driver').value = d.driver;
+        document.getElementById('d_user').value = d.username;
+        document.getElementById('d_pass').value = d.password;
+        document.getElementById('d_secret').value = (d.optional_args && d.optional_args.secret) || '';
+        document.getElementById('editIndex').value = i;
+        modal.show();
+    }
+
+    async function saveDevice() {
+        const host = document.getElementById('d_host').value;
+        const driver = document.getElementById('d_driver').value;
+        const user = document.getElementById('d_user').value;
+        const pass = document.getElementById('d_pass').value;
+        const secret = document.getElementById('d_secret').value;
+        const idx = parseInt(document.getElementById('editIndex').value);
+
+        if (!host || !user || !pass) {
+            alert('Please fill in all required fields');
+            return;
+        }
+
+        const newDev = {
+            hostname: host,
+            driver: driver,
+            username: user,
+            password: pass,
+            optional_args: secret ? { secret: secret } : {}
+        };
+
+        if (idx >= 0) {
+            devices[idx] = newDev;
+        } else {
+            devices.push(newDev);
+        }
+
+        await pushUpdate();
+        modal.hide();
+    }
+
+    async function deleteDevice(i) {
+        if (!confirm('Are you sure you want to delete this device?')) return;
+        devices.splice(i, 1);
+        await pushUpdate();
+    }
+
+    async function pushUpdate() {
+        try {
+            const r = await fetch('/api/devices', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ devices: devices })
+            });
+            if (!r.ok) throw new Error('Save failed');
+            render();
+        } catch (e) {
+            alert('Error saving changes: ' + e);
+        }
+    }
+</script>
+{% endblock %}

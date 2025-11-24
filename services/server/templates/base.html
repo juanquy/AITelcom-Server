@@ -270,6 +270,7 @@
             <a href="/overview" {% if request.url.path=='/' or request.url.path.startswith('/overview') %}class="active"
                 {% endif %}>Overview</a>
             <a href="/console" {% if request.url.path.startswith('/console') %}class="active" {% endif %}>Console</a>
+            <a href="/devices" {% if request.url.path.startswith('/devices') %}class="active" {% endif %}>Devices</a>
             <a href="/profile" {% if request.url.path.startswith('/profile') %}class="active" {% endif %}>Profile</a>
             {% if is_admin %}
             <a href="/ui" {% if request.url.path.startswith('/ui') %}class="active" {% endif %}>Settings</a>

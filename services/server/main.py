@@ -1,5 +1,5 @@
 import os
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 
 from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel
@@ -793,6 +793,35 @@ def create_app() -> FastAPI:
             return {"history": data}
         except Exception as e:
             print(f"DEBUG: Zabbix proxy error: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/api/zabbix/items")
+    async def zabbix_items_list(request: Request):
+        """Fetch all available Zabbix items for charting."""
+        if not request.session.get("auth_user"):
+            raise HTTPException(status_code=401, detail="Login required")
+        settings = load_settings()
+        if not settings.zabbix_url or not settings.zabbix_api_token:
+            raise HTTPException(status_code=503, detail="Zabbix not configured")
+        
+        client = ZabbixClient(settings.zabbix_url, settings.zabbix_api_token)
+        try:
+            items = client.get_all_items(limit=500)
+            # Format for frontend: include host name and item name
+            formatted = []
+            for item in items:
+                host_name = item.get("hosts", [{}])[0].get("name", "Unknown") if item.get("hosts") else "Unknown"
+                formatted.append({
+                    "itemid": item["itemid"],
+                    "name": item["name"],
+                    "key": item.get("key_", ""),
+                    "host": host_name,
+                    "units": item.get("units", ""),
+                    "label": f"{host_name}: {item['name']}"
+                })
+            return {"items": formatted}
+        except Exception as e:
+            print(f"DEBUG: Zabbix items fetch error: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -2003,6 +2032,55 @@ def create_app() -> FastAPI:
         except Exception as e:
             request.session["correlate_preview"] = {"error": str(e)}
         return RedirectResponse(url="/ui", status_code=303)
+
+    # --- Device Management API ---
+
+    @app.get("/api/devices")
+    async def get_devices() -> Dict[str, Any]:
+        """Read devices from YAML."""
+        cfg_path = os.getenv("DEVICE_CONFIG", os.path.join(os.getcwd(), "data", "devices.yaml"))
+        if not os.path.exists(cfg_path):
+            return {"devices": []}
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            return {"devices": data.get("devices", [])}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    class DeviceItem(BaseModel):
+        hostname: str
+        driver: str
+        username: str
+        password: str
+        optional_args: Optional[Dict[str, Any]] = None
+
+    class DevicesPayload(BaseModel):
+        devices: List[DeviceItem]
+
+    @app.post("/api/devices")
+    async def save_devices(payload: DevicesPayload) -> Dict[str, str]:
+        """Write devices to YAML."""
+        cfg_path = os.getenv("DEVICE_CONFIG", os.path.join(os.getcwd(), "data", "devices.yaml"))
+        try:
+            # Ensure directory exists
+            os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+            
+            # Convert pydantic models to dict
+            data = {"devices": [d.model_dump() for d in payload.devices]}
+            
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                yaml.safe_dump(data, f, default_flow_style=False)
+            return {"status": "ok"}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.get("/devices", response_class=HTMLResponse)
+    async def devices_page(request: Request):
+        from fastapi.templating import Jinja2Templates
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        return templates.TemplateResponse("devices.html", {"request": request})
+
 
     return app
 

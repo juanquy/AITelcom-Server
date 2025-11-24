@@ -89,3 +89,15 @@ class ZabbixClient:
         if not triggers:
             return []
         return triggers[0].get("items", [])
+
+    def get_all_items(self, limit: int = 500) -> List[Dict[str, Any]]:
+        """Fetch all available items with numeric data."""
+        return self._rpc("item.get", {
+            "output": ["itemid", "name", "key_", "hostid", "value_type", "units"],
+            "selectHosts": ["host", "name"],
+            "filter": {
+                "value_type": [0, 3]  # 0=float, 3=numeric unsigned (chartable types)
+            },
+            "sortfield": "name",
+            "limit": limit
+        })
