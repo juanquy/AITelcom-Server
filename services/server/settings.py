@@ -37,9 +37,9 @@ class Settings:
     zabbix_mapping: ZabbixMapping = field(default_factory=ZabbixMapping)
     sandvine_mapping: SandvineMapping = field(default_factory=SandvineMapping)
     # LLM non-secret knobs (editable via UI)
-    llm_provider: str | None = None
-    llm_base_url: str | None = None
-    llm_model: str | None = None
+    llm_provider: str = "ollama"
+    llm_base_url: str | None = "http://localhost:11434"
+    llm_model: str = "llama3.1:8b"
     llm_max_tokens: int | None = None
     llm_temperature: float | None = None
     # Logging knobs
