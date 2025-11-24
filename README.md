@@ -9,7 +9,19 @@ An in-house, Fedora-first AI platform to build agentic automation for fiber and 
 - Time-series friendly DB schema; optional TimescaleDB hypertables
 - Built-in NOC Console UI with charts and chat; Prometheus metrics
 
-## Quick Start (LXD)
+## Quick Start (Ubuntu Bare Metal / LXC)
+- **Supported OS**: Ubuntu 22.04+ (VM, LXC, Incus, or Bare Metal)
+- **Installation**:
+  1. Clone the repo to `/opt/telcom-ai` (or your preferred location).
+  2. Run the installer as root: `sudo bash deploy/install.sh`
+     - This installs system deps, creates a `telcom` user, sets up PostgreSQL, and creates the Python venv.
+  3. Edit `/opt/telcom-ai/.env` with your settings (Zabbix, LLM, etc.).
+  4. Start the service: `sudo systemctl restart telcom-server`
+- **Access**:
+  - UI: `http://<ip>:8080/ui`
+  - Console: `http://<ip>:8080/console`
+
+## Quick Start (LXD - Legacy)
 - Requirements: LXD (`lxd init` done), Python 3.10+ on host
 - Copy `.env.example` to `.env` and adjust if needed (LLM defaults to mock)
 - Create profiles and launch the server container:
@@ -18,13 +30,23 @@ An in-house, Fedora-first AI platform to build agentic automation for fiber and 
 - Find the container IP and test:
   - `lxc list ai-server` (grab IP)
   - `curl -s http://<ip>:8080/healthz`
-- Open the UI and Console:
-  - UI: `http://<ip>:8080/ui`
-  - Console: `http://<ip>:8080/console`
-- Optional extras:
-  - DB via LXD: `make lxd-postgres` and set `DATABASE_URL` in `.env`
-  - Pollers: set `ENABLE_POLLERS=1` and provide `DEVICE_CONFIG` (see `examples/devices.yaml`)
-  - Flow collector: `make lxd-flow SITE_ID=<site> POST_URL=http://<server-ip>:8080/ingest/flow` then configure routers to export sFlow (6343) or NetFlow/IPFIX (2055/4739) to the collector
+
+## Features & Integrations
+
+### Zabbix Integration
+- **Active Monitoring**: The Agent can query active problems and item history.
+- **Charts**: The NOC Console (`/console`) features a "Zabbix Charts" panel to visualize time-series data.
+- **Configuration**: Set `ZABBIX_URL` and `ZABBIX_API_TOKEN` in `.env`.
+
+### Agent Capabilities
+- **Semantic Routing**: Uses LLM to intelligently route user queries to the correct tool (e.g., "Check status of router1").
+- **Network Tools**:
+  - **NAPALM**: Connects to real devices (Cisco, Juniper, Nokia) if credentials are provided.
+  - **Simulation Mode**: Set `SIMULATION_MODE=1` to use realistic mock data for development.
+
+### Deployment
+- **Ubuntu**: Native support via `deploy/install.sh` and systemd.
+- **Docker**: `infra/compose/` contains Docker Compose files (legacy/dev).
 
 ## Endpoints
 - `GET /healthz`: liveness
@@ -32,6 +54,7 @@ An in-house, Fedora-first AI platform to build agentic automation for fiber and 
 - `GET /metrics`: Prometheus metrics
 - `POST /chat`: basic assistant with guardrails
 - `POST /actions/plan`: propose change plan (dry-run)
+- `GET /api/zabbix/history`: Proxy endpoint for Zabbix historical data
 - UI: `/`, `/overview`, `/console`, `/login`, `/logout`, admin pages under `/admin/*`
 
 ## LXD Extras
@@ -105,6 +128,7 @@ services/
   requirements.txt
 infra/
   lxd/ k8s/ compose/     # Deployment assets (LXD-first)
+deploy/                  # Bare metal / LXC deployment scripts
 examples/                # Sample YAMLs for devices/sites/apps/ASN
 .env.example
 ```
@@ -136,6 +160,8 @@ examples/                # Sample YAMLs for devices/sites/apps/ASN
   - `SITES_CONFIG`, `APPS_CONFIG`, `ASN_CONFIG`, `ASN_PREFIXES`
 - Optional STT/TTS backends:
   - `STT_BASE_URL`, `TTS_BASE_URL`
+- Zabbix:
+  - `ZABBIX_URL`, `ZABBIX_API_TOKEN`
 
 Security note: By default, tools are read-only stubs and change execution is modeled as plans with pre-checks and rollback steps. The server makes no outbound calls unless configured.
 
@@ -181,6 +207,10 @@ Security note: By default, tools are read-only stubs and change execution is mod
 - `make dev-run` to start the server (hot reload)
 - `make dev-seed` to populate demo data for the last 60 minutes (traffic, alarms, flows, synthetic)
 - Browse: `http://localhost:8080/overview` and `http://localhost:8080/console`
+
+## Testing
+- Run unit tests: `pytest tests/`
+- Run specific test: `pytest tests/test_orchestrator.py`
 
 ## Legacy (Compose/Kubernetes)
 Compose and Kubernetes assets live under `infra/compose` and `infra/k8s`. These are retained for reference; LXD is the supported path.
