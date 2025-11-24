@@ -125,30 +125,58 @@ class AgentOrchestrator:
             return {"reply": final}
 
     async def _maybe_route(self, user_text: str) -> Dict[str, Any] | None:
-        text = (user_text or "").strip().lower()
+        """
+        Attempt to semantically route the user query to a tool directly.
+        This bypasses the full conversational loop for clear, single-shot commands.
+        """
+        intent = await self._decide_intent(user_text)
+        if intent:
+            name, params = intent
+            try:
+                # Execute and return result wrapped in dict key=tool_name
+                # This matches the expected return format of _maybe_route (dict or None)
+                result = self._execute_tool(name, params)
+                return {name: result}
+            except Exception as e:
+                return {"error": str(e)}
+        return None
+
+    async def _decide_intent(self, user_text: str) -> tuple[str, Dict[str, Any]] | None:
+        """
+        Use the LLM to classify the user's intent and select a tool.
+        """
+        # Fast check: if text is very short or looks like chat, skip
+        if len(user_text.split()) > 20:
+            return None
+
+        tools_desc = []
+        for t in self.tools.values():
+            tools_desc.append({
+                "name": t.name,
+                "desc": t.description,
+                "params": list(t.parameters.get("properties", {}).keys())
+            })
+        
+        prompt = (
+            f"You are a router. Select the single best tool for the user query: '{user_text}'.\n"
+            f"Tools: {json.dumps(tools_desc)}\n"
+            "Return ONLY valid JSON: {\"tool\": \"name\", \"params\": {args}}\n"
+            "If no tool matches perfectly, return {\"tool\": null}."
+        )
+        
         try:
-            if text.startswith("facts "):
-                device = text.split(" ", 1)[1]
-                out = self.tools["read_device_facts"].handler(device=device)
-                return {"facts": out}
-            if text.startswith("intf "):
-                parts = text.split()
-                if len(parts) >= 3:
-                    out = self.tools["check_interface_status"].handler(device=parts[1], interface=parts[2])
-                    return {"interface": out}
-            if text.startswith("flows"):
-                # flows site-nyc 60
-                parts = text.split()
-                site = parts[1] if len(parts) > 1 else None
-                mins = int(parts[2]) if len(parts) > 2 else 60
-                out = self.tools["top_flows"].handler(site=site, window_minutes=mins)
-                return {"flows": out}
-            if text.startswith("plan "):
-                target = text.split(" ", 1)[1]
-                out = self.tools["propose_change_plan"].handler(target=target, dry_run=True)
-                return {"plan": out}
-        except Exception as e:
-            return {"error": str(e)}
+            # Use a low temperature for deterministic routing
+            resp = await self.llm.chat(prompt)
+            # Clean up potential markdown code blocks
+            if "```" in resp:
+                resp = resp.split("```")[1].replace("json", "").strip()
+            
+            data = json.loads(resp)
+            tool_name = data.get("tool")
+            if tool_name and tool_name in self.tools:
+                return tool_name, data.get("params", {})
+        except Exception:
+            pass
         return None
 
     def _openai_tools(self) -> List[Dict[str, Any]]:

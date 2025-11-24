@@ -18,12 +18,15 @@ async def test_orchestrator_routing():
 
     orch = AgentOrchestrator(llm_client=llm, tools_registry=tools)
 
+    # Mock LLM response for routing
+    llm.chat = AsyncMock(return_value='{"tool": "read_device_facts", "params": {"device": "router1"}}')
+
     # Test "facts" routing
     res = await orch.chat("facts router1")
     assert "reply" in res
     data = json.loads(res["reply"])
-    assert "facts" in data
-    assert data["facts"] == {"os": "ios"}
+    assert "read_device_facts" in data
+    assert data["read_device_facts"] == {"os": "ios"}
     
     # Verify tool was called
     tools["read_device_facts"].handler.assert_called_with(device="router1")

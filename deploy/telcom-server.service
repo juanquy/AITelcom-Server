@@ -1,0 +1,15 @@
+[Unit]
+Description=Telcom AI Server
+After=network.target postgresql.service
+
+[Service]
+User=telcom
+Group=telcom
+WorkingDirectory=/opt/telcom-ai
+EnvironmentFile=/opt/telcom-ai/.env
+ExecStart=/opt/telcom-ai/.venv/bin/uvicorn services.server.main:app --host 0.0.0.0 --port 8080 --workers 4
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

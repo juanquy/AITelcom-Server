@@ -1,4 +1,5 @@
 from typing import Dict, Any, Optional
+import os
 
 from ..config import (
     load_cisco_from_env,
@@ -85,7 +86,9 @@ class NetworkTools:
                     return {"device": device, **data}
                 except Exception as e:
                     return {"device": device, "error": str(e)}
-        # Fallback stub
+        # Fallback stub or simulation
+        if os.getenv("SIMULATION_MODE", "0") == "1" or device.startswith("sim-"):
+            return self._simulate_facts(device)
         return {"device": device, "note": "stubbed facts; integrate NAPALM/NETCONF/gNMI"}
 
     def check_interface_status(self, device: str, interface: str) -> Dict[str, Any]:
@@ -119,6 +122,8 @@ class NetworkTools:
                 return {"device": device, "interface": interface, "data": info}
             except Exception as e:
                 return {"device": device, "interface": interface, "error": str(e)}
+        if os.getenv("SIMULATION_MODE", "0") == "1" or device.startswith("sim-"):
+            return self._simulate_interfaces(device, interface)
         return {"device": device, "interface": interface, "note": "stubbed"}
 
     def propose_change_plan(self, target: str, context: Dict[str, Any] | None = None, dry_run: bool = True) -> Dict[str, Any]:
@@ -139,4 +144,48 @@ class NetworkTools:
             "risks": ["Protocol reconvergence", "ACL impact"],
             "rollback": ["Restore snapshot", "Verify health"],
             "evidence": context or {},
+        }
+
+    def get_lldp_neighbors(self, device: str) -> Dict[str, Any]:
+        if self._cisco and device in (self._cisco.host, "cisco"):
+            try:
+                # Assuming CiscoTools has get_lldp_neighbors or we add it
+                # For now, let's simulate or fail
+                pass 
+            except Exception:
+                pass
+        
+        if os.getenv("SIMULATION_MODE", "0") == "1" or device.startswith("sim-"):
+            return self._simulate_lldp(device)
+        return {"device": device, "note": "LLDP not implemented or device unreachable"}
+
+    def _simulate_facts(self, device: str) -> Dict[str, Any]:
+        import random
+        vendors = ["Cisco", "Juniper", "Arista"]
+        return {
+            "hostname": device,
+            "vendor": random.choice(vendors),
+            "model": "vRouter-X",
+            "os_version": "17.3.1",
+            "serial_number": f"SN{random.randint(10000,99999)}",
+            "uptime": random.randint(1000, 1000000),
+            "interface_list": ["GigabitEthernet1", "GigabitEthernet2", "Loopback0"]
+        }
+
+    def _simulate_interfaces(self, device: str, interface: str) -> Dict[str, Any]:
+        import random
+        return {
+            "is_up": True,
+            "is_enabled": True,
+            "description": f"Link to Core from {device}",
+            "last_flapped": float(random.randint(1000, 50000)),
+            "speed": 1000,
+            "mac_address": "00:11:22:33:44:55"
+        }
+
+    def _simulate_lldp(self, device: str) -> Dict[str, Any]:
+        return {
+            "GigabitEthernet1": [
+                {"hostname": "core-switch-01", "port": "TenGig0/1", "chassis_id": "aa:bb:cc:dd:ee:ff"}
+            ]
         }
