@@ -95,10 +95,18 @@
     </div>
 
     <div class="glass-panel">
-      <h2>Zabbix Webhook</h2>
+      <h2>Zabbix Integration</h2>
       <div class="grid">
+        <label for="zabbix_url">Server URL</label>
+        <input type="text" id="zabbix_url" name="zabbix_url" value="{{ settings.zabbix_url }}"
+          placeholder="http://zabbix-server/zabbix" />
+        <label for="zabbix_api_token">API Token</label>
+        <input type="password" id="zabbix_api_token" name="zabbix_api_token" value="{{ settings.zabbix_api_token }}"
+          placeholder="Zabbix API Token" />
+
         <label for="zabbix_token">Webhook Token</label>
-        <input type="text" id="zabbix_token" name="zabbix_token" value="{{ settings.zabbix_token }}" />
+        <input type="text" id="zabbix_token" name="zabbix_token" value="{{ settings.zabbix_token }}"
+          placeholder="Incoming Webhook Token" />
 
         <label>Device ID field</label>
         <input type="text" name="z_device_id" value="{{ settings.zabbix_mapping.device_id }}" />

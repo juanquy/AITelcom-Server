@@ -29,7 +29,7 @@ class ZabbixClient:
             "output": "extend",
             "selectAcknowledges": "extend",
             "selectTags": "extend",
-            "severity": 3,  # Average and higher
+            "severities": [3, 4, 5],  # Average and higher
             "sortfield": ["eventid"],
             "sortorder": "DESC",
             "limit": 50
@@ -62,11 +62,11 @@ class ZabbixClient:
             "sortfield": "name"
         })
 
-    def get_history(self, item_ids: List[str], limit: int = 100, time_from: Optional[int] = None, time_till: Optional[int] = None) -> List[Dict[str, Any]]:
-        """Fetch history for items (numeric float)."""
+    def get_history(self, item_ids: List[str], limit: int = 100, time_from: Optional[int] = None, time_till: Optional[int] = None, history_type: int = 3) -> List[Dict[str, Any]]:
+        """Fetch history for items. Default history=3 (numeric unsigned)."""
         params = {
             "itemids": item_ids,
-            "history": 0,  # 0 = numeric float
+            "history": history_type,
             "output": "extend",
             "sortfield": "clock",
             "sortorder": "DESC",
@@ -78,3 +78,14 @@ class ZabbixClient:
             params["time_till"] = time_till
         
         return self._rpc("history.get", params)
+
+    def get_trigger_items(self, trigger_id: str) -> List[Dict[str, Any]]:
+        """Fetch items associated with a trigger."""
+        triggers = self._rpc("trigger.get", {
+            "triggerids": trigger_id,
+            "output": ["triggerid", "description"],
+            "selectItems": ["itemid", "name", "key_", "lastvalue", "units"]
+        })
+        if not triggers:
+            return []
+        return triggers[0].get("items", [])

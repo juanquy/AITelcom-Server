@@ -213,7 +213,7 @@ def create_app() -> FastAPI:
         try:
             from sqlalchemy import text
             from .db import get_engine
-            is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+            is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
             q = text("SELECT COUNT(*) FROM flow_summary WHERE ts >= {}".format(
                 "datetime('now','-10 minutes')" if is_sqlite else "now() - interval '10 minutes'"
             ))
@@ -226,7 +226,7 @@ def create_app() -> FastAPI:
         try:
             from sqlalchemy import text
             from .db import get_engine
-            is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+            is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
             q = text("SELECT COUNT(*), AVG(duration_ms) FROM llm_logs WHERE ts >= {}".format(
                 "datetime('now','-60 minutes')" if is_sqlite else "now() - interval '60 minutes'"
             ))
@@ -328,7 +328,7 @@ def create_app() -> FastAPI:
     # Agent orchestrator + tools
     registry = build_registry({
         "net_tools": net_tools,
-        "db": {"engine": lambda: __import__(__name__.rsplit(".",1)[0] + ".db", fromlist=["get_engine"]).db.get_engine(), "is_sqlite": lambda: (os.getenv("DATABASE_URL", "").startswith("sqlite"))},
+        "db": {"engine": lambda: __import__(__name__.rsplit(".",1)[0] + ".db", fromlist=["get_engine"]).db.get_engine(), "is_sqlite": lambda: (os.getenv("DATABASE_URL", "sqlite").startswith("sqlite"))},
     })
     agent = AgentOrchestrator(llm_client=llm, tools_registry=registry)
 
@@ -785,9 +785,14 @@ def create_app() -> FastAPI:
         client = ZabbixClient(settings.zabbix_url, settings.zabbix_api_token)
         try:
             ids = item_ids.split(",")
-            data = client.get_history(ids, limit=limit, time_from=time_from, time_till=time_till)
+            # Try unsigned (3) first (common for status), then float (0)
+            data = client.get_history(ids, limit=limit, time_from=time_from, time_till=time_till, history_type=3)
+            if not data:
+                data = client.get_history(ids, limit=limit, time_from=time_from, time_till=time_till, history_type=0)
+            
             return {"history": data}
         except Exception as e:
+            print(f"DEBUG: Zabbix proxy error: {e}")
             raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -1014,6 +1019,8 @@ def create_app() -> FastAPI:
         request: Request,
         admin_token: str = Form(""),
         zabbix_token: str = Form(""),
+        zabbix_url: str = Form(""),
+        zabbix_api_token: str = Form(""),
         sandvine_token: str = Form(""),
         log_format: str = Form(""),
         log_level: str = Form(""),
@@ -1045,6 +1052,8 @@ def create_app() -> FastAPI:
             ):
                 raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
         settings.zabbix_token = zabbix_token
+        settings.zabbix_url = zabbix_url
+        settings.zabbix_api_token = zabbix_api_token
         settings.sandvine_token = sandvine_token
         # Logging knobs
         settings.log_format = (log_format or settings.log_format)
@@ -1264,7 +1273,7 @@ def create_app() -> FastAPI:
             GROUP BY bucket
             ORDER BY bucket
             """
-        ) if os.getenv("DATABASE_URL", "").startswith("sqlite") else text(
+        ) if os.getenv("DATABASE_URL", "sqlite").startswith("sqlite") else text(
             """
             SELECT to_char(date_trunc('minute', ts), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
                    SUM(traffic_bps) AS traffic_bps
@@ -1287,7 +1296,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"series": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1321,7 +1330,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"series": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1363,7 +1372,7 @@ def create_app() -> FastAPI:
             GROUP BY severity
             ORDER BY COUNT(*) DESC
             """
-        ) if os.getenv("DATABASE_URL", "").startswith("sqlite") else text(
+        ) if os.getenv("DATABASE_URL", "sqlite").startswith("sqlite") else text(
             """
             SELECT severity, COUNT(*)
             FROM zabbix_events
@@ -1385,7 +1394,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"series": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1424,7 +1433,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"rows": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1461,7 +1470,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"rows": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1498,7 +1507,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"rows": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1541,7 +1550,7 @@ def create_app() -> FastAPI:
             sites_yaml = {"sites": []}
         sites = sites_yaml.get("sites", [])
         site_targets = {s.get("id"): set(s.get("synthetic_targets", [])) for s in sites}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1644,7 +1653,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"rows": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         base = "FROM flow_summary WHERE ts >= {} AND app IS NOT NULL".format(
             "datetime('now', :neg)" if is_sqlite else "now() - (:mins || ' minutes')::interval"
         )
@@ -1677,7 +1686,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"rows": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         col = "dst_asn" if role == "dst" else "src_asn"
         base = f"FROM flow_summary WHERE ts >= {{}} AND {col} IS NOT NULL".format(
             "datetime('now', :neg)" if is_sqlite else "now() - (:mins || ' minutes')::interval"
@@ -1711,7 +1720,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"nodes": [], "links": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         base = "FROM flow_summary WHERE ts >= {}".format(
             "datetime('now', :neg)" if is_sqlite else "now() - (:mins || ' minutes')::interval"
         )
@@ -1768,7 +1777,7 @@ def create_app() -> FastAPI:
             return {"sites": sites}
         # Compute availability per site from synthetic targets
         from sqlalchemy import text
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             qsyn = text(
                 """
@@ -1851,7 +1860,7 @@ def create_app() -> FastAPI:
                 util_pct = None
                 if l.get("ifaces") and db_ok and cap > 0:
                     from sqlalchemy import text
-                    is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+                    is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
                     if is_sqlite:
                         q = text(
                             """
@@ -1899,7 +1908,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"rows": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """
@@ -1934,7 +1943,7 @@ def create_app() -> FastAPI:
         from sqlalchemy import text
         if not db_ok:
             return {"rows": []}
-        is_sqlite = os.getenv("DATABASE_URL", "").startswith("sqlite")
+        is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
                 """

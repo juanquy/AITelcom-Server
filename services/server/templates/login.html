@@ -1,48 +1,292 @@
 <!DOCTYPE html>
 <html>
+
 <head>
   <meta charset="utf-8" />
   <title>Login – Telcom AI</title>
   <style>
-    body { font-family: system-ui, Arial, sans-serif; margin:0; }
-    header { display:flex; align-items:center; justify-content:space-between; padding:10px 16px; border-bottom:1px solid #eee; }
-    header nav a.active { font-weight: 700; text-decoration: underline; }
-    .center { min-height: calc(100vh - 56px); display:flex; align-items:center; justify-content:center; }
-    .card { width: 360px; border:1px solid #ddd; border-radius:8px; padding:20px; }
-    h1 { font-size: 1.2rem; margin-bottom: 1rem; }
-    label { display:block; margin-top:8px; font-weight:600; }
-    input { width:100%; padding:8px; margin-top:4px; }
-    button { margin-top:12px; width:100%; padding:10px; }
-    .err { color:#b00; margin-top:8px; }
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      margin: 0;
+      overflow: hidden;
+      background: #0f172a;
+      color: #fff;
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+
+    .center {
+      position: relative;
+      z-index: 1;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .card {
+      width: 380px;
+      background: rgba(255, 255, 255, 0.03);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 16px;
+      padding: 40px;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      animation: float 6s ease-in-out infinite;
+    }
+
+    @keyframes float {
+      0% {
+        transform: translateY(0px);
+      }
+
+      50% {
+        transform: translateY(-10px);
+      }
+
+      100% {
+        transform: translateY(0px);
+      }
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      margin: 0 0 2rem 0;
+      font-weight: 700;
+      text-align: center;
+      background: linear-gradient(to right, #818cf8, #c084fc);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      letter-spacing: -0.025em;
+    }
+
+    label {
+      display: block;
+      margin-top: 1.25rem;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #94a3b8;
+    }
+
+    input {
+      width: 100%;
+      padding: 12px 16px;
+      margin-top: 8px;
+      background: rgba(0, 0, 0, 0.2);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      color: #fff;
+      font-size: 1rem;
+      box-sizing: border-box;
+      transition: all 0.2s;
+    }
+
+    input:focus {
+      outline: none;
+      border-color: #818cf8;
+      background: rgba(0, 0, 0, 0.4);
+      box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.2);
+    }
+
+    button {
+      margin-top: 2rem;
+      width: 100%;
+      padding: 12px;
+      background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+      border: none;
+      border-radius: 8px;
+      color: #fff;
+      font-weight: 600;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+
+    button:hover {
+      opacity: 0.9;
+      transform: translateY(-1px);
+    }
+
+    button:active {
+      transform: translateY(0);
+    }
+
+    .err {
+      color: #f87171;
+      margin-top: 1rem;
+      font-size: 0.875rem;
+      text-align: center;
+      background: rgba(239, 68, 68, 0.1);
+      padding: 8px;
+      border-radius: 6px;
+    }
+
+    .hint {
+      margin-top: 1.5rem;
+      font-size: 0.75rem;
+      color: #64748b;
+      text-align: center;
+    }
+
+    hr {
+      border: 0;
+      height: 1px;
+      background: rgba(255, 255, 255, 0.1);
+      margin: 1.5rem 0;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      margin-top: 0;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
   </style>
 </head>
+
 <body>
-  <header>
-    <div><strong>Telcom AI – Login</strong></div>
-    <nav>
-      <a href="/overview" {% if request.url.path=='/' or request.url.path.startswith('/overview') %}class="active"{% endif %}>Overview</a>
-      · <a href="/console" {% if request.url.path.startswith('/console') %}class="active"{% endif %}>Console</a>
-      · <a href="/profile" {% if request.url.path.startswith('/profile') %}class="active"{% endif %}>Profile</a>
-      · {% if is_admin %}<a href="/ui" {% if request.url.path.startswith('/ui') %}class="active"{% endif %}>Settings</a> · {% endif %}<a href="/login" {% if request.url.path.startswith('/login') %}class="active"{% endif %}>Login</a>
-    </nav>
-  </header>
-  <div class="center"><div class="card">
-    <h1>Sign in</h1>
-    <form method="post" action="/login">
-      <label>Username</label>
-      <input name="username" />
-      <label>Password</label>
-      <input name="password" type="password" />
-      <button type="submit">Login</button>
-    </form>
-    {% if error %}<div class="err">Invalid credentials</div>{% endif %}
-    <p style="font-size: 12px; color:#666;">Default users: admin/admin123, user/user123</p>
-    {% if entra_enabled %}
-    <hr/>
-    <form method="get" action="/auth/entra/login">
-      <button type="submit">Sign in with Microsoft</button>
-    </form>
-    {% endif %}
-  </div></div>
+  <canvas id="bg"></canvas>
+  <div class="center">
+    <div class="card">
+      <h1>Telcom AI</h1>
+      <form method="post" action="/login">
+        <label>Username</label>
+        <input name="username" placeholder="Enter username" autocomplete="username" />
+        <label>Password</label>
+        <input name="password" type="password" placeholder="Enter password" autocomplete="current-password" />
+        <button type="submit">Sign In</button>
+      </form>
+      {% if error %}
+      <div class="err">Invalid credentials</div>
+      {% endif %}
+
+      {% if entra_enabled %}
+      <hr />
+      <form method="get" action="/auth/entra/login">
+        <button type="submit" class="btn-secondary">Sign in with Microsoft</button>
+      </form>
+      {% endif %}
+
+      <div class="hint">Default: admin / admin123</div>
+    </div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('bg');
+    const ctx = canvas.getContext('2d');
+
+    let width, height;
+    let particles = [];
+
+    // Configuration
+    const PARTICLE_COUNT = 100;
+    const CONNECTION_DIST = 150;
+    const MOUSE_DIST = 250;
+
+    function resize() {
+      width = canvas.width = window.innerWidth;
+      height = canvas.height = window.innerHeight;
+    }
+
+    class Particle {
+      constructor() {
+        this.x = Math.random() * width;
+        this.y = Math.random() * height;
+        this.vx = (Math.random() - 0.5) * 0.5;
+        this.vy = (Math.random() - 0.5) * 0.5;
+        this.size = Math.random() * 2 + 1;
+        // Hubs are larger and pulse
+        this.isHub = Math.random() > 0.9;
+        if (this.isHub) {
+          this.size = Math.random() * 4 + 3;
+          this.vx *= 0.5;
+          this.vy *= 0.5;
+        }
+      }
+
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+
+        if (this.x < 0 || this.x > width) this.vx *= -1;
+        if (this.y < 0 || this.y > height) this.vy *= -1;
+      }
+
+      draw() {
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fillStyle = this.isHub ? '#818cf8' : 'rgba(148, 163, 184, 0.5)';
+        ctx.fill();
+
+        if (this.isHub) {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.size * 2, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(129, 140, 248, 0.1)';
+          ctx.fill();
+        }
+      }
+    }
+
+    function init() {
+      resize();
+      particles = [];
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        particles.push(new Particle());
+      }
+    }
+
+    function animate() {
+      ctx.clearRect(0, 0, width, height);
+
+      // Update and draw particles
+      particles.forEach(p => {
+        p.update();
+        p.draw();
+      });
+
+      // Draw connections
+      ctx.lineWidth = 1;
+      for (let i = 0; i < particles.length; i++) {
+        for (let j = i + 1; j < particles.length; j++) {
+          const dx = particles[i].x - particles[j].x;
+          const dy = particles[i].y - particles[j].y;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+
+          if (dist < CONNECTION_DIST) {
+            ctx.beginPath();
+            ctx.moveTo(particles[i].x, particles[i].y);
+            ctx.lineTo(particles[j].x, particles[j].y);
+            const alpha = 1 - (dist / CONNECTION_DIST);
+            // Fiber optic look: brighter lines for hubs
+            if (particles[i].isHub || particles[j].isHub) {
+              ctx.strokeStyle = `rgba(129, 140, 248, ${alpha * 0.8})`;
+            } else {
+              ctx.strokeStyle = `rgba(148, 163, 184, ${alpha * 0.2})`;
+            }
+            ctx.stroke();
+          }
+        }
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('resize', resize);
+    init();
+    animate();
+  </script>
 </body>
+
 </html>

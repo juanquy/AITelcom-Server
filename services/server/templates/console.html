@@ -34,6 +34,7 @@
     display: flex;
     flex-direction: column;
     transition: transform 0.2s, box-shadow 0.2s;
+    overflow-y: auto;
   }
 
   .panel:hover {
@@ -210,7 +211,8 @@
       <hr style="border-color: rgba(255,255,255,0.1);" />
       <div><strong>Input device (Mic):</strong> <select id="mic_dev" style="margin-top:4px;"></select></div>
       <div><strong>Output device (Speaker):</strong> <select id="spk_dev" style="margin-top:4px;"></select>
-        <small>(requires Chrome over HTTPS)</small></div>
+        <small>(requires Chrome over HTTPS)</small>
+      </div>
       <div style="margin-top:12px; display:flex; gap:8px;">
         <input id="tts_text" placeholder="Test TTS text" style="flex:1;" value="Testing one two three" />
         <button id="tts_test">Test TTS</button>
@@ -739,38 +741,40 @@
     });
   })();
   // Zabbix Charts
-  {
+  document.addEventListener('DOMContentLoaded', () => {
     const btn = document.getElementById('z_load');
-    btn.onclick = async () => {
-      const ids = document.getElementById('z_items').value;
-      if (!ids) return;
-      try {
-        const r = await fetch(`/api/zabbix/history?item_ids=${ids}&limit=100`);
-        if (!r.ok) throw new Error('Failed to fetch');
-        const j = await r.json();
-        const el = document.getElementById('c_zabbix');
-        const chart = echarts.init(el, 'dark');
-        // Group by itemid
-        const series = {};
-        (j.history || []).forEach(pt => {
-          if (!series[pt.itemid]) series[pt.itemid] = [];
-          series[pt.itemid].push([parseInt(pt.clock) * 1000, parseFloat(pt.value)]);
-        });
-        chart.setOption({
-          backgroundColor: 'transparent',
-          tooltip: { trigger: 'axis' },
-          xAxis: { type: 'time', splitLine: { show: false } },
-          yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } } },
-          grid: { top: 30, bottom: 30, left: 40, right: 20 },
-          series: Object.keys(series).map(k => ({
-            name: `Item ${k}`,
-            type: 'line',
-            data: series[k].sort((a, b) => a[0] - b[0])
-          }))
-        });
-      } catch (e) { console.error(e); alert('Error loading Zabbix data'); }
-    };
-  }
+    if (btn) {
+      btn.onclick = async () => {
+        const ids = document.getElementById('z_items').value;
+        if (!ids) return;
+        try {
+          const r = await fetch(`/api/zabbix/history?item_ids=${ids}&limit=100`);
+          if (!r.ok) throw new Error('Failed to fetch');
+          const j = await r.json();
+          const el = document.getElementById('c_zabbix');
+          const chart = echarts.init(el, 'dark');
+          // Group by itemid
+          const series = {};
+          (j.history || []).forEach(pt => {
+            if (!series[pt.itemid]) series[pt.itemid] = [];
+            series[pt.itemid].push([parseInt(pt.clock) * 1000, parseFloat(pt.value)]);
+          });
+          chart.setOption({
+            backgroundColor: 'transparent',
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'time', splitLine: { show: false } },
+            yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } } },
+            grid: { top: 30, bottom: 30, left: 40, right: 20 },
+            series: Object.keys(series).map(k => ({
+              name: `Item ${k}`,
+              type: 'line',
+              data: series[k].sort((a, b) => a[0] - b[0])
+            }))
+          });
+        } catch (e) { console.error(e); alert('Error loading Zabbix data'); }
+      };
+    }
+  });
   // Health summary refresher
   (function healthLoop() {
     const el = document.getElementById('svc_health');
