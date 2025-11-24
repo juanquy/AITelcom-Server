@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
+from ..tools.zabbix import ZabbixTool
 
 
 @dataclass
@@ -17,6 +18,16 @@ def build_registry(deps: Dict[str, Any]) -> Dict[str, Tool]:
     """Create the tool registry using injected dependencies (DB accessors, helpers)."""
     net_tools = deps["net_tools"]
     db = deps["db"]
+    zabbix = ZabbixTool()
+
+    def t_zabbix_active_problems() -> Any:
+        return zabbix.get_active_problems()
+
+    def t_zabbix_host_problems(host: str) -> Any:
+        return zabbix.get_host_problems(host)
+
+    def t_zabbix_check_item(host: str, key: str) -> Any:
+        return zabbix.check_item(host, key)
 
     def t_read_device_facts(device: str) -> Any:
         return net_tools.read_device_facts(device=device)
@@ -171,5 +182,33 @@ def build_registry(deps: Dict[str, Any]) -> Dict[str, Tool]:
             },
             handler=x_apply_change,
             permission="act",
+        ),
+        "zabbix_active_problems": Tool(
+            name="zabbix_active_problems",
+            description="Get active Zabbix problems (severity >= Average)",
+            parameters={"type": "object", "properties": {}},
+            handler=t_zabbix_active_problems,
+            permission="read",
+        ),
+        "zabbix_host_problems": Tool(
+            name="zabbix_host_problems",
+            description="Get problems for a specific host",
+            parameters={"type": "object", "properties": {"host": {"type": "string"}}, "required": ["host"]},
+            handler=t_zabbix_host_problems,
+            permission="read",
+        ),
+        "zabbix_check_item": Tool(
+            name="zabbix_check_item",
+            description="Check last value of a Zabbix item key on a host",
+            parameters={"type": "object", "properties": {"host": {"type": "string"}, "key": {"type": "string"}}, "required": ["host", "key"]},
+            handler=t_zabbix_check_item,
+            permission="read",
+        ),
+        "zabbix_check_history": Tool(
+            name="zabbix_check_history",
+            description="Get recent history for Zabbix items",
+            parameters={"type": "object", "properties": {"item_ids": {"type": "array", "items": {"type": "string"}}}, "required": ["item_ids"]},
+            handler=lambda item_ids: zabbix.check_history(item_ids),
+            permission="read",
         ),
     }

@@ -1,6 +1,6 @@
 import json
 import os
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Any, Dict
 
 
@@ -31,9 +31,11 @@ class SandvineMapping:
 class Settings:
     admin_ui_token: str = ""
     zabbix_token: str = ""
+    zabbix_url: str = ""
+    zabbix_api_token: str = ""
     sandvine_token: str = ""
-    zabbix_mapping: ZabbixMapping = ZabbixMapping()
-    sandvine_mapping: SandvineMapping = SandvineMapping()
+    zabbix_mapping: ZabbixMapping = field(default_factory=ZabbixMapping)
+    sandvine_mapping: SandvineMapping = field(default_factory=SandvineMapping)
     # LLM non-secret knobs (editable via UI)
     llm_provider: str | None = None
     llm_base_url: str | None = None
@@ -59,6 +61,8 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
     base = Settings(
         admin_ui_token=os.getenv("ADMIN_UI_TOKEN", ""),
         zabbix_token=os.getenv("ZABBIX_WEBHOOK_TOKEN", ""),
+        zabbix_url=os.getenv("ZABBIX_URL", ""),
+        zabbix_api_token=os.getenv("ZABBIX_API_TOKEN", ""),
         sandvine_token=os.getenv("SANDVINE_INGEST_TOKEN", ""),
         # Prefer env as initial defaults for LLM knobs
         llm_provider=os.getenv("LLM_PROVIDER"),
@@ -77,6 +81,8 @@ def load_settings(path: str = DEFAULT_PATH) -> Settings:
         # Merge
         base.admin_ui_token = data.get("admin_ui_token", base.admin_ui_token)
         base.zabbix_token = data.get("zabbix_token", base.zabbix_token)
+        base.zabbix_url = data.get("zabbix_url", base.zabbix_url)
+        base.zabbix_api_token = data.get("zabbix_api_token", base.zabbix_api_token)
         base.sandvine_token = data.get("sandvine_token", base.sandvine_token)
         if "zabbix_mapping" in data:
             base.zabbix_mapping = ZabbixMapping(**data["zabbix_mapping"])  # type: ignore
@@ -112,6 +118,8 @@ def save_settings(settings: Settings, path: str = DEFAULT_PATH) -> None:
     payload: Dict[str, Any] = {
         "admin_ui_token": settings.admin_ui_token,
         "zabbix_token": settings.zabbix_token,
+        "zabbix_url": settings.zabbix_url,
+        "zabbix_api_token": settings.zabbix_api_token,
         "sandvine_token": settings.sandvine_token,
         "zabbix_mapping": asdict(settings.zabbix_mapping),
         "sandvine_mapping": asdict(settings.sandvine_mapping),

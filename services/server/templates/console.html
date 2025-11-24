@@ -1,89 +1,223 @@
 <!DOCTYPE html>
 <html>
+
 <head>
   <meta charset="utf-8" />
   <title>NOC Console – Telcom AI</title>
   <style>
-    body { font-family: system-ui, Arial, sans-serif; margin:0; display:grid; grid-template-rows: 56px 1fr 240px; height:100vh; }
-    header { display:flex; align-items:center; justify-content:space-between; padding:0 16px; border-bottom:1px solid #eee; }
-    header nav a.active { font-weight: 700; text-decoration: underline; }
-    .grid { display:grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 360px; gap:12px; padding:12px; overflow:auto; }
-    .panel { border:1px solid #eee; border-radius:8px; padding:8px; }
-    .panel h3 { margin:4px 8px; font-size: 14px; }
-    .chat { border-top:1px solid #eee; display:flex; gap:8px; padding:10px; }
-    .chat input { flex:1; padding:10px; }
-    .chat button { padding:10px 14px; }
-    #reply { padding:8px 12px; font-family: ui-monospace, monospace; white-space: pre-wrap; }
-    .toast-container { position: fixed; right: 16px; top: 16px; z-index: 9999; display:flex; flex-direction:column; gap:8px; }
-    .toast { min-width: 260px; max-width: 420px; padding: 10px 12px; border-radius: 6px; color:#fff; box-shadow: 0 2px 10px rgba(0,0,0,.15); font-size: 13px; }
-    .toast.ok { background:#2ecc71; }
-    .toast.err { background:#e74c3c; }
+    body {
+      font-family: system-ui, Arial, sans-serif;
+      margin: 0;
+      display: grid;
+      grid-template-rows: 56px 1fr 240px;
+      height: 100vh;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      border-bottom: 1px solid #eee;
+    }
+
+    header nav a.active {
+      font-weight: 700;
+      text-decoration: underline;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-auto-rows: 360px;
+      gap: 12px;
+      padding: 12px;
+      overflow: auto;
+    }
+
+    .panel {
+      border: 1px solid #eee;
+      border-radius: 8px;
+      padding: 8px;
+    }
+
+    .panel h3 {
+      margin: 4px 8px;
+      font-size: 14px;
+    }
+
+    .chat {
+      border-top: 1px solid #eee;
+      display: flex;
+      gap: 8px;
+      padding: 10px;
+    }
+
+    .chat input {
+      flex: 1;
+      padding: 10px;
+    }
+
+    .chat button {
+      padding: 10px 14px;
+    }
+
+    #reply {
+      padding: 8px 12px;
+      font-family: ui-monospace, monospace;
+      white-space: pre-wrap;
+    }
+
+    .toast-container {
+      position: fixed;
+      right: 16px;
+      top: 16px;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .toast {
+      min-width: 260px;
+      max-width: 420px;
+      padding: 10px 12px;
+      border-radius: 6px;
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, .15);
+      font-size: 13px;
+    }
+
+    .toast.ok {
+      background: #2ecc71;
+    }
+
+    .toast.err {
+      background: #e74c3c;
+    }
   </style>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5/map/js/world.js"></script>
 </head>
+
 <body>
   <div class="toast-container" id="toasts"></div>
   <header>
     <div><strong>Telcom AI – NOC Console</strong></div>
     <nav>
-      <a href="/overview" {% if request.url.path=='/' or request.url.path.startswith('/overview') %}class="active"{% endif %}>Overview</a>
-      · <a href="/console" {% if request.url.path.startswith('/console') %}class="active"{% endif %}>Console</a>
-      · <a href="/profile" {% if request.url.path.startswith('/profile') %}class="active"{% endif %}>Profile</a>
-      · {% if is_admin %}<a href="/ui" {% if request.url.path.startswith('/ui') %}class="active"{% endif %}>Settings</a> · {% endif %}<a href="/logout">Logout</a>
+      <a href="/overview" {% if request.url.path=='/' or request.url.path.startswith('/overview') %}class="active" {%
+        endif %}>Overview</a>
+      · <a href="/console" {% if request.url.path.startswith('/console') %}class="active" {% endif %}>Console</a>
+      · <a href="/profile" {% if request.url.path.startswith('/profile') %}class="active" {% endif %}>Profile</a>
+      · {% if is_admin %}<a href="/ui" {% if request.url.path.startswith('/ui') %}class="active" {% endif
+        %}>Settings</a> · {% endif %}<a href="/logout">Logout</a>
     </nav>
   </header>
   <div style="padding:6px 12px; border-bottom:1px solid #eee; font-size:12px; color:#555;">
-    Signed in as {{ auth_user or 'unknown' }} (role: {{ auth_role or ('admin' if is_admin else 'user') }}, provider: {{ auth_provider or 'local' }})
+    Signed in as {{ auth_user or 'unknown' }} (role: {{ auth_role or ('admin' if is_admin else 'user') }}, provider: {{
+    auth_provider or 'local' }})
   </div>
   <div class="grid">
-    <div class="panel"><h3>Aggregate Traffic (last 60m)</h3><div id="c_traffic" style="height:320px;"></div></div>
-    <div class="panel"><h3>Active Alarms by Severity (last 60m)</h3><div id="c_alarms" style="height:320px;"></div></div>
-    <div class="panel"><h3>Latency Percentiles (last 60m)</h3><div id="c_latency" style="height:320px;"></div></div>
-    <div class="panel"><h3>Top Interfaces by Avg bps (last 60m)</h3><div id="c_topif" style="height:320px;"></div></div>
-    <div class="panel"><h3>Interfaces: Errors+Discards (top 10)</h3><div id="c_errdisc" style="height:320px;"></div></div>
-    <div class="panel"><h3>Availability (Synthetic)</h3><div id="c_avail" style="height:320px;"></div></div>
-    <div class="panel"><h3>BGP Sessions (up/down)</h3><div id="c_bgp" style="height:320px;"></div></div>
-    <div class="panel"><h3>Incidents Timeline (latest)</h3><div id="c_inc" style="height:320px; overflow:auto;"></div></div>
-    <div class="panel"><h3>Flow: Top Apps (last 60m)</h3><div id="c_topapps" style="height:320px;"></div></div>
-    <div class="panel"><h3>Flow: Top ASNs (last 60m)</h3><div id="c_topasn" style="height:320px;"></div></div>
-    <div class="panel" style="grid-column:1 / span 2"><h3>Flow: Sankey (App → ASN)</h3><div id="c_sankey" style="height:360px;"></div></div>
-    <div class="panel" style="grid-column:1 / span 2"><h3>Availability Heatmap (per site, last 24h)</h3><div id="c_heat" style="height:360px;"></div></div>
-    <div class="panel" style="grid-column:1 / span 2"><h3>Site Map</h3><div id="c_map" style="height:420px;"></div></div>
-    <div class="panel"><h3>Session & Preferences</h3>
+    <div class="panel">
+      <h3>Aggregate Traffic (last 60m)</h3>
+      <div id="c_traffic" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Active Alarms by Severity (last 60m)</h3>
+      <div id="c_alarms" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Latency Percentiles (last 60m)</h3>
+      <div id="c_latency" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Top Interfaces by Avg bps (last 60m)</h3>
+      <div id="c_topif" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Interfaces: Errors+Discards (top 10)</h3>
+      <div id="c_errdisc" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Availability (Synthetic)</h3>
+      <div id="c_avail" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>BGP Sessions (up/down)</h3>
+      <div id="c_bgp" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Incidents Timeline (latest)</h3>
+      <div id="c_inc" style="height:320px; overflow:auto;"></div>
+    </div>
+    <div class="panel">
+      <h3>Flow: Top Apps (last 60m)</h3>
+      <div id="c_topapps" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Flow: Top ASNs (last 60m)</h3>
+      <div id="c_topasn" style="height:320px;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Flow: Sankey (App → ASN)</h3>
+      <div id="c_sankey" style="height:360px;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Availability Heatmap (per site, last 24h)</h3>
+      <div id="c_heat" style="height:360px;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Site Map</h3>
+      <div id="c_map" style="height:420px;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Zabbix Charts</h3>
+      <div style="margin-bottom:8px; font-size:13px;">
+        <input id="z_items" placeholder="Item IDs (comma-sep)" style="width:200px; padding:4px;" />
+        <button id="z_load">Load</button>
+      </div>
+      <div id="c_zabbix" style="height:320px;"></div>
+    </div>
+    <div class="panel">
+      <h3>Session & Preferences</h3>
       <div style="font-size:13px; color:#444; line-height:1.6;">
         <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
         <div><strong>Role:</strong> {{ auth_role or ('admin' if is_admin else 'user') }}</div>
         <div><strong>Provider:</strong> {{ auth_provider or 'local' }}</div>
-        <hr/>
-        <label><input type="checkbox" id="p_stream"/> Use WebSocket streaming</label><br/>
-        <label><input type="checkbox" id="p_tts"/> Enable TTS (server)</label><br/>
-        <label><input type="checkbox" id="p_btts"/> Use browser TTS (SpeechSynthesis)</label><br/>
+        <hr />
+        <label><input type="checkbox" id="p_stream" /> Use WebSocket streaming</label><br />
+        <label><input type="checkbox" id="p_tts" /> Enable TTS (server)</label><br />
+        <label><input type="checkbox" id="p_btts" /> Use browser TTS (SpeechSynthesis)</label><br />
         <small>Preferences are saved locally in your browser.</small>
-        <hr/>
+        <hr />
         <div style="margin-bottom:6px;"><strong>Alerts</strong></div>
-        <label><input type="checkbox" id="p_mute"/> Mute all alerts</label><br/>
-        <label><input type="checkbox" id="p_ndb"/> Notify DB</label><br/>
-        <label><input type="checkbox" id="p_nstt"/> Notify STT</label><br/>
-        <label><input type="checkbox" id="p_ntts"/> Notify TTS</label><br/>
-        <label><input type="checkbox" id="p_nflow"/> Notify Flow</label><br/>
+        <label><input type="checkbox" id="p_mute" /> Mute all alerts</label><br />
+        <label><input type="checkbox" id="p_ndb" /> Notify DB</label><br />
+        <label><input type="checkbox" id="p_nstt" /> Notify STT</label><br />
+        <label><input type="checkbox" id="p_ntts" /> Notify TTS</label><br />
+        <label><input type="checkbox" id="p_nflow" /> Notify Flow</label><br />
         <small>Alerts show toasts and browser notifications on health changes.</small>
-        <hr/>
+        <hr />
         <div><strong>Input device (Mic):</strong> <select id="mic_dev"></select></div>
-        <div><strong>Output device (Speaker):</strong> <select id="spk_dev"></select> <small>(requires Chrome over HTTPS for output selection)</small></div>
+        <div><strong>Output device (Speaker):</strong> <select id="spk_dev"></select> <small>(requires Chrome over HTTPS
+            for output selection)</small></div>
         <div style="margin-top:6px;">
-          <input id="tts_text" placeholder="Test TTS text" style="width:70%; padding:4px;" value="Testing one two three"/>
+          <input id="tts_text" placeholder="Test TTS text" style="width:70%; padding:4px;"
+            value="Testing one two three" />
           <button id="tts_test">Test TTS</button>
         </div>
       </div>
     </div>
-    <div class="panel"><h3>Service Health</h3>
+    <div class="panel">
+      <h3>Service Health</h3>
       <div id="svc_health" style="font-size:13px; color:#444; line-height:1.8;"></div>
     </div>
-    <div class="panel"><h3>LLM Metrics (last 60m)</h3>
+    <div class="panel">
+      <h3>LLM Metrics (last 60m)</h3>
       <div id="llm_metrics" style="font-size:13px; color:#444; line-height:1.8;"></div>
     </div>
-    <div class="panel"><h3>Profile</h3>
+    <div class="panel">
+      <h3>Profile</h3>
       <div style="font-size:13px; color:#444; line-height:1.6;">
         <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
         <div><strong>Role:</strong> {{ auth_role or ('admin' if is_admin else 'user') }}</div>
@@ -91,9 +225,17 @@
         <div style="margin-top:8px;"><a href="/profile">Open Profile →</a></div>
       </div>
     </div>
-    <div class="panel" style="grid-column:1 / span 2"><h3>Agent Reply</h3><div id="reply"></div><div><button id="speak">🔊 Speak</button></div></div>
-    <div class="panel" style="grid-column:1 / span 2"><h3>Agent Timeline</h3><div id="timeline" style="font-family: ui-monospace, monospace; white-space: pre-wrap; padding:6px 8px;"></div></div>
-    <div class="panel" style="grid-column:1 / span 2"><h3>Pending Actions</h3>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Agent Reply</h3>
+      <div id="reply"></div>
+      <div><button id="speak">🔊 Speak</button></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Agent Timeline</h3>
+      <div id="timeline" style="font-family: ui-monospace, monospace; white-space: pre-wrap; padding:6px 8px;"></div>
+    </div>
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>Pending Actions</h3>
       <div id="actions_toolbar" style="margin-bottom:8px;">
         <button class="af" data-status="all">All</button>
         <button class="af" data-status="pending">Pending</button>
@@ -120,9 +262,9 @@
         const j = await r.json();
         USER_LOCALE = (j.profile && j.profile.locale) || USER_LOCALE;
         USER_TZ = (j.profile && j.profile.timezone) || USER_TZ;
-      } catch {}
+      } catch { }
     }
-    function dtf() { try { return new Intl.DateTimeFormat(USER_LOCALE || 'en-US', { timeZone: USER_TZ || 'UTC', hour:'2-digit', minute:'2-digit', month:'short', day:'2-digit' }); } catch { return new Intl.DateTimeFormat('en-US', { hour:'2-digit', minute:'2-digit' }); } }
+    function dtf() { try { return new Intl.DateTimeFormat(USER_LOCALE || 'en-US', { timeZone: USER_TZ || 'UTC', hour: '2-digit', minute: '2-digit', month: 'short', day: '2-digit' }); } catch { return new Intl.DateTimeFormat('en-US', { hour: '2-digit', minute: '2-digit' }); } }
 
     async function loadTraffic() {
       const r = await fetch('/charts/traffic?window_minutes=60');
@@ -130,11 +272,11 @@
       const el = document.getElementById('c_traffic');
       const chart = echarts.init(el);
       chart.setOption({
-        xAxis: { type:'time' },
-        yAxis: { type:'value', name: 'bps' },
+        xAxis: { type: 'time' },
+        yAxis: { type: 'value', name: 'bps' },
         axisPointer: { link: [{ xAxisIndex: 'all' }] },
-        tooltip: { trigger: 'axis', formatter: (p)=>{ if (!p || !p.length) return ''; const d = new Date(p[0].value[0]); return dtf().format(d) + '<br/>' + p.map(i=>`${i.seriesName||'agg'}: ${Math.round(i.value[1])}`).join('<br/>'); } },
-        axisLabel: { formatter: (val)=> dtf().format(new Date(val)) },
+        tooltip: { trigger: 'axis', formatter: (p) => { if (!p || !p.length) return ''; const d = new Date(p[0].value[0]); return dtf().format(d) + '<br/>' + p.map(i => `${i.seriesName || 'agg'}: ${Math.round(i.value[1])}`).join('<br/>'); } },
+        axisLabel: { formatter: (val) => dtf().format(new Date(val)) },
         series: j.series.map(s => ({ name: s.name, type: 'line', smooth: true, data: s.data }))
       });
     }
@@ -146,8 +288,8 @@
       const cats = Object.keys(j.bars || {});
       const vals = Object.values(j.bars || {});
       chart.setOption({
-        xAxis: { type:'category', data: cats },
-        yAxis: { type:'value' },
+        xAxis: { type: 'category', data: cats },
+        yAxis: { type: 'value' },
         series: [{ type: 'bar', data: vals }]
       });
     }
@@ -155,14 +297,15 @@
       const i = document.getElementById('msg');
       const reply = document.getElementById('reply');
       const useWs = localStorage.getItem('pref_streaming') !== '0';
-      reply.textContent='';
+      reply.textContent = '';
       if (useWs) {
         try {
           const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/chat');
           const siteCtx = (new URLSearchParams(location.search)).get('site') || '';
           ws.onopen = () => ws.send(JSON.stringify({ input: i.value, site: siteCtx }));
           ws.onmessage = (ev) => {
-            try { const j = JSON.parse(ev.data);
+            try {
+              const j = JSON.parse(ev.data);
               if (j.delta) reply.textContent += j.delta;
               if (j.approval_required) {
                 showApproval(j);
@@ -173,96 +316,96 @@
             } catch { reply.textContent += ev.data; }
           };
           ws.onerror = async () => {
-            const r = await fetch('/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ input: i.value }) });
+            const r = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: i.value }) });
             const j = await r.json();
             reply.textContent = j.reply || JSON.stringify(j);
           };
         } catch {
-          const r = await fetch('/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ input: i.value }) });
+          const r = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: i.value }) });
           const j = await r.json();
           reply.textContent = j.reply || JSON.stringify(j);
         }
       } else {
-        const r = await fetch('/chat', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ input: i.value }) });
+        const r = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: i.value }) });
         const j = await r.json();
         reply.textContent = j.reply || JSON.stringify(j);
       }
-      i.value='';
+      i.value = '';
     }
     function showApproval(ev) {
       const cont = document.getElementById('toasts');
       const div = document.createElement('div');
-      div.className='toast err';
-      const plan = ev.params && ev.params.plan ? `<div style=\"margin-top:6px; font-size:12px;\"><b>Plan:</b> ${escapeHtml(String(ev.params.plan)).slice(0,500)}${(String(ev.params.plan).length>500)?'…':''}</div>` : '';
+      div.className = 'toast err';
+      const plan = ev.params && ev.params.plan ? `<div style=\"margin-top:6px; font-size:12px;\"><b>Plan:</b> ${escapeHtml(String(ev.params.plan)).slice(0, 500)}${(String(ev.params.plan).length > 500) ? '…' : ''}</div>` : '';
       div.innerHTML = `Approval required for <b>${ev.tool}</b><br/><small>id=${ev.action_id}</small>${plan}<br/><div style="margin-top:6px;"><button id="appr_yes">Approve</button> <button id="appr_no">Deny</button></div>`;
       cont.appendChild(div);
-      div.querySelector('#appr_yes').onclick = async ()=>{ await fetch('/actions/approve', { method:'POST', body: new URLSearchParams({ action_id: String(ev.action_id), approve: '1' }) }); div.remove(); };
-      div.querySelector('#appr_no').onclick = async ()=>{ await fetch('/actions/approve', { method:'POST', body: new URLSearchParams({ action_id: String(ev.action_id), approve: '0' }) }); div.remove(); };
+      div.querySelector('#appr_yes').onclick = async () => { await fetch('/actions/approve', { method: 'POST', body: new URLSearchParams({ action_id: String(ev.action_id), approve: '1' }) }); div.remove(); };
+      div.querySelector('#appr_no').onclick = async () => { await fetch('/actions/approve', { method: 'POST', body: new URLSearchParams({ action_id: String(ev.action_id), approve: '0' }) }); div.remove(); };
     }
-    function appendTimeline(ev){
+    function appendTimeline(ev) {
       const el = document.getElementById('timeline');
       if (ev.event === 'tool_call') {
         el.textContent += `\n> tool_call ${ev.name}(${JSON.stringify(ev.params)})`;
       } else if (ev.event === 'tool_result') {
-        el.textContent += `\n< tool_result ${ev.name||''}: ${JSON.stringify(ev.result)}`;
+        el.textContent += `\n< tool_result ${ev.name || ''}: ${JSON.stringify(ev.result)}`;
       } else if (ev.event === 'approval_required') {
         el.textContent += `\n! approval_required ${ev.tool} id=${ev.action_id}`;
       }
     }
     // Pending actions panel
-    (function actionsLoop(){
+    (function actionsLoop() {
       const el = document.getElementById('actions');
       const toolbar = document.getElementById('actions_toolbar');
       const toasts = document.getElementById('toasts');
       let filter = localStorage.getItem('actions_filter') || 'pending';
-      function setActive(){ toolbar.querySelectorAll('.af').forEach(b=>{ b.style.opacity = (b.dataset.status===filter)? '1':'0.6'; }); }
-      toolbar.querySelectorAll('.af').forEach(b=> b.onclick = ()=>{ filter=b.dataset.status; localStorage.setItem('actions_filter', filter); setActive(); step(true); });
+      function setActive() { toolbar.querySelectorAll('.af').forEach(b => { b.style.opacity = (b.dataset.status === filter) ? '1' : '0.6'; }); }
+      toolbar.querySelectorAll('.af').forEach(b => b.onclick = () => { filter = b.dataset.status; localStorage.setItem('actions_filter', filter); setActive(); step(true); });
       setActive();
       // WS for action updates
       try {
-        const s = new WebSocket((location.protocol==='https:'?'wss://':'ws://') + location.host + '/ws/actions');
-        s.onmessage = (ev)=>{ try { const j = JSON.parse(ev.data); if (j.event==='action_update') { step(true); const a=j.action||{}; const t=document.createElement('div'); t.className='toast ' + (a.status==='executed'?'ok':'err'); t.textContent = `Action ${a.id} ${a.status}`; toasts.appendChild(t); setTimeout(()=>{ t.style.opacity='0'; t.style.transition='opacity .4s'; setTimeout(()=>t.remove(), 400); }, 5000); } } catch{} };
-      } catch {}
-      async function step(immediate){
+        const s = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/actions');
+        s.onmessage = (ev) => { try { const j = JSON.parse(ev.data); if (j.event === 'action_update') { step(true); const a = j.action || {}; const t = document.createElement('div'); t.className = 'toast ' + (a.status === 'executed' ? 'ok' : 'err'); t.textContent = `Action ${a.id} ${a.status}`; toasts.appendChild(t); setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .4s'; setTimeout(() => t.remove(), 400); }, 5000); } } catch { } };
+      } catch { }
+      async function step(immediate) {
         try {
-          const qs = filter && filter!=='all' ? `&status=${encodeURIComponent(filter)}` : '';
-          const r = await fetch('/actions/pending?limit=100'+qs);
+          const qs = filter && filter !== 'all' ? `&status=${encodeURIComponent(filter)}` : '';
+          const r = await fetch('/actions/pending?limit=100' + qs);
           const j = await r.json();
           const items = j.items || [];
           if (!items.length) { el.innerHTML = '<div>No actions.</div>'; return setTimeout(step, 15000); }
           let html = '<table style="width:100%; border-collapse:collapse;">';
           html += '<thead><tr><th style="text-align:left; padding:4px; border-bottom:1px solid #eee;">ID</th><th style="text-align:left;padding:4px; border-bottom:1px solid #eee;">Time</th><th style="text-align:left;padding:4px; border-bottom:1px solid #eee;">Tool</th><th style="text-align:left;padding:4px; border-bottom:1px solid #eee;">Status</th><th style="text-align:left;padding:4px; border-bottom:1px solid #eee;">Actions</th></tr></thead><tbody>';
-          items.forEach(it=>{
+          items.forEach(it => {
             const dt = new Date(it.ts);
             const time = dt.toLocaleString();
             const rowId = `act_${it.id}`;
             html += `<tr><td style=\"padding:4px; border-bottom:1px solid #f2f2f2;\">${it.id}</td><td style=\"padding:4px; border-bottom:1px solid #f2f2f2;\">${time}</td><td style=\"padding:4px; border-bottom:1px solid #f2f2f2;\">${it.tool}</td><td style=\"padding:4px; border-bottom:1px solid #f2f2f2;\">${it.status}</td><td style=\"padding:4px; border-bottom:1px solid #f2f2f2;\">${renderRowActions(it)} <button onclick=\"toggleDetails('${rowId}')\">Details</button></td></tr>`;
-            html += `<tr id="${rowId}" style="display:none;"><td colspan="5" style="padding:6px 8px; background:#fafafa;"><div><b>Params:</b><pre style="white-space:pre-wrap;">${escapeHtml(JSON.stringify(it.params, null, 2))}</pre></div>${it.result?`<div><b>Result:</b><pre style=\"white-space:pre-wrap;\">${escapeHtml(JSON.stringify(it.result, null, 2))}</pre></div>`:''}</td></tr>`;
+            html += `<tr id="${rowId}" style="display:none;"><td colspan="5" style="padding:6px 8px; background:#fafafa;"><div><b>Params:</b><pre style="white-space:pre-wrap;">${escapeHtml(JSON.stringify(it.params, null, 2))}</pre></div>${it.result ? `<div><b>Result:</b><pre style=\"white-space:pre-wrap;\">${escapeHtml(JSON.stringify(it.result, null, 2))}</pre></div>` : ''}</td></tr>`;
           });
           html += '</tbody></table>';
           el.innerHTML = html;
-        } catch(e) {
+        } catch (e) {
           el.textContent = 'Actions unavailable';
         } finally {
           setTimeout(step, 15000);
         }
       }
-      function renderRowActions(it){
+      function renderRowActions(it) {
         if (it.status === 'pending') {
           return `<button onclick=\"approve(${it.id},1)\">Approve</button> <button onclick=\"approve(${it.id},0)\">Deny</button>`;
         }
         return '';
       }
-      window.toggleDetails = function(id){ const tr = document.getElementById(id); if (tr) tr.style.display = (tr.style.display==='none' || !tr.style.display) ? 'table-row' : 'none'; };
-      window.escapeHtml = function(s){ return (s||'').replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;' }[c])); };
-      window.approve = async function(id, yes){ try { const r = await fetch('/actions/approve', { method:'POST', body: new URLSearchParams({ action_id: String(id), approve: String(yes) }) }); if (r.ok) { const j = await r.json(); const toast = document.createElement('div'); toast.className = 'toast ' + (j.status==='executed'?'ok':'err'); toast.textContent = `Action ${id} ${j.status}`; toasts.appendChild(toast); setTimeout(()=>{ toast.style.opacity='0'; toast.style.transition='opacity .4s'; setTimeout(()=>toast.remove(), 400); }, 5000); } } catch(e){} };
+      window.toggleDetails = function (id) { const tr = document.getElementById(id); if (tr) tr.style.display = (tr.style.display === 'none' || !tr.style.display) ? 'table-row' : 'none'; };
+      window.escapeHtml = function (s) { return (s || '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c])); };
+      window.approve = async function (id, yes) { try { const r = await fetch('/actions/approve', { method: 'POST', body: new URLSearchParams({ action_id: String(id), approve: String(yes) }) }); if (r.ok) { const j = await r.json(); const toast = document.createElement('div'); toast.className = 'toast ' + (j.status === 'executed' ? 'ok' : 'err'); toast.textContent = `Action ${id} ${j.status}`; toasts.appendChild(toast); setTimeout(() => { toast.style.opacity = '0'; toast.style.transition = 'opacity .4s'; setTimeout(() => toast.remove(), 400); }, 5000); } } catch (e) { } };
       step(true);
     })();
     // Mic (MediaRecorder -> /stt)
     {
       const btn = document.getElementById('mic');
       let recording = false;
-      let mediaRecorder; let chunks=[];
+      let mediaRecorder; let chunks = [];
       btn.onclick = async (e) => {
         e.preventDefault();
         if (!recording) {
@@ -272,8 +415,8 @@
             const stream = await navigator.mediaDevices.getUserMedia(constraints);
             chunks = [];
             mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
-            mediaRecorder.ondataavailable = (ev)=>{ if (ev.data.size>0) chunks.push(ev.data); };
-            mediaRecorder.onstop = async ()=>{
+            mediaRecorder.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
+            mediaRecorder.onstop = async () => {
               const blob = new Blob(chunks, { type: 'audio/webm' });
               const fd = new FormData(); fd.append('audio', blob, 'audio.webm');
               try {
@@ -281,10 +424,10 @@
                 const j = await r.json();
                 const text = j.text || j.transcript || '';
                 if (text) { document.getElementById('msg').value = text; }
-              } catch(e) { console.error(e); }
+              } catch (e) { console.error(e); }
             };
             mediaRecorder.start(); recording = true; btn.textContent = '⏹️';
-          } catch(err) { console.error(err); }
+          } catch (err) { console.error(err); }
         } else {
           mediaRecorder && mediaRecorder.stop(); recording = false; btn.textContent = '🎙️';
         }
@@ -306,43 +449,43 @@
         const useTts = localStorage.getItem('pref_tts') !== '0';
         if (!useTts) return;
         try {
-          const r = await fetch('/tts', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text }) });
+          const r = await fetch('/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
           if (!r.ok) return;
           const blob = await r.blob();
           const url = URL.createObjectURL(blob);
           const audio = new Audio(url);
           const spk = localStorage.getItem('pref_speaker_id');
-          if (spk && typeof audio.setSinkId === 'function') { try { await audio.setSinkId(spk); } catch(e){} }
+          if (spk && typeof audio.setSinkId === 'function') { try { await audio.setSinkId(spk); } catch (e) { } }
           audio.play();
         } catch (e) { console.error(e); }
       };
     }
     // Prefs init
-    (function initPrefs(){
+    (function initPrefs() {
       const qs = id => document.getElementById(id);
       const get = (k, d) => localStorage.getItem(k) ?? d;
       // Load server-side preferences (if available), then fall back to localStorage
       try {
-        fetch('/me/preferences').then(r=>r.ok?r.json():null).then(j=>{
+        fetch('/me/preferences').then(r => r.ok ? r.json() : null).then(j => {
           const sp = (j && j.prefs) || {};
-          const getp = (k, d) => (sp[k] !== undefined ? (sp[k] ? '1':'0') : (localStorage.getItem(k) ?? d));
-          qs('p_stream').checked = getp('pref_streaming','1') === '1';
-          qs('p_tts').checked = getp('pref_tts','1') === '1';
-          qs('p_btts').checked = getp('pref_browser_tts','0') === '1';
-          qs('p_mute').checked = getp('pref_mute_alerts','0') === '1';
-          qs('p_ndb').checked = getp('pref_notify_db','1') === '1';
-          qs('p_nstt').checked = getp('pref_notify_stt','1') === '1';
-          qs('p_ntts').checked = getp('pref_notify_tts','1') === '1';
-          qs('p_nflow').checked = getp('pref_notify_flow','1') === '1';
-        }).catch(()=>{});
-      } catch {}
+          const getp = (k, d) => (sp[k] !== undefined ? (sp[k] ? '1' : '0') : (localStorage.getItem(k) ?? d));
+          qs('p_stream').checked = getp('pref_streaming', '1') === '1';
+          qs('p_tts').checked = getp('pref_tts', '1') === '1';
+          qs('p_btts').checked = getp('pref_browser_tts', '0') === '1';
+          qs('p_mute').checked = getp('pref_mute_alerts', '0') === '1';
+          qs('p_ndb').checked = getp('pref_notify_db', '1') === '1';
+          qs('p_nstt').checked = getp('pref_notify_stt', '1') === '1';
+          qs('p_ntts').checked = getp('pref_notify_tts', '1') === '1';
+          qs('p_nflow').checked = getp('pref_notify_flow', '1') === '1';
+        }).catch(() => { });
+      } catch { }
       // Initialize from localStorage immediately to avoid flicker
       qs('p_stream').checked = (localStorage.getItem('pref_streaming') ?? '1') === '1';
       qs('p_tts').checked = (localStorage.getItem('pref_tts') ?? '1') === '1';
       qs('p_btts').checked = (localStorage.getItem('pref_browser_tts') ?? '0') === '1';
-      function savePref(key, val){
-        localStorage.setItem(key, val ? '1':'0');
-        fetch('/me/preferences', { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ [key]: val }) }).catch(()=>{});
+      function savePref(key, val) {
+        localStorage.setItem(key, val ? '1' : '0');
+        fetch('/me/preferences', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [key]: val }) }).catch(() => { });
       }
       qs('p_stream').onchange = e => savePref('pref_streaming', e.target.checked);
       qs('p_tts').onchange = e => savePref('pref_tts', e.target.checked);
@@ -350,18 +493,18 @@
       // Alerts prefs
       const setPref = (key, elid) => qs(elid).onchange = e => localStorage.setItem(key, e.target.checked ? '1' : '0');
       // Initialize alert prefs
-      qs('p_mute').checked = get('pref_mute_alerts','0') === '1';
-      qs('p_ndb').checked = get('pref_notify_db','1') === '1';
-      qs('p_nstt').checked = get('pref_notify_stt','1') === '1';
-      qs('p_ntts').checked = get('pref_notify_tts','1') === '1';
-      qs('p_nflow').checked = get('pref_notify_flow','1') === '1';
-      setPref('pref_mute_alerts','p_mute');
-      setPref('pref_notify_db','p_ndb');
-      setPref('pref_notify_stt','p_nstt');
-      setPref('pref_notify_tts','p_ntts');
-      setPref('pref_notify_flow','p_nflow');
+      qs('p_mute').checked = get('pref_mute_alerts', '0') === '1';
+      qs('p_ndb').checked = get('pref_notify_db', '1') === '1';
+      qs('p_nstt').checked = get('pref_notify_stt', '1') === '1';
+      qs('p_ntts').checked = get('pref_notify_tts', '1') === '1';
+      qs('p_nflow').checked = get('pref_notify_flow', '1') === '1';
+      setPref('pref_mute_alerts', 'p_mute');
+      setPref('pref_notify_db', 'p_ndb');
+      setPref('pref_notify_stt', 'p_nstt');
+      setPref('pref_notify_tts', 'p_ntts');
+      setPref('pref_notify_flow', 'p_nflow');
       // Override setPref to save to server too
-      function setPref(key, elid){
+      function setPref(key, elid) {
         const el = qs(elid);
         el.onchange = e => savePref(key, e.target.checked);
       }
@@ -373,17 +516,17 @@
           micSel.innerHTML = ''; spkSel.innerHTML = '';
           const micPref = localStorage.getItem('pref_mic_id') || '';
           const spkPref = localStorage.getItem('pref_speaker_id') || '';
-          devices.filter(d=>d.kind==='audioinput').forEach(d=>{
-            const opt = document.createElement('option'); opt.value = d.deviceId; opt.textContent = d.label || ('mic ' + (micSel.length+1)); micSel.appendChild(opt);
+          devices.filter(d => d.kind === 'audioinput').forEach(d => {
+            const opt = document.createElement('option'); opt.value = d.deviceId; opt.textContent = d.label || ('mic ' + (micSel.length + 1)); micSel.appendChild(opt);
           });
-          devices.filter(d=>d.kind==='audiooutput').forEach(d=>{
-            const opt = document.createElement('option'); opt.value = d.deviceId; opt.textContent = d.label || ('spk ' + (spkSel.length+1)); spkSel.appendChild(opt);
+          devices.filter(d => d.kind === 'audiooutput').forEach(d => {
+            const opt = document.createElement('option'); opt.value = d.deviceId; opt.textContent = d.label || ('spk ' + (spkSel.length + 1)); spkSel.appendChild(opt);
           });
           if (micPref) micSel.value = micPref;
           if (spkPref) spkSel.value = spkPref;
           micSel.onchange = e => localStorage.setItem('pref_mic_id', e.target.value);
           spkSel.onchange = e => localStorage.setItem('pref_speaker_id', e.target.value);
-        } catch(e) { /* may require permission */ }
+        } catch (e) { /* may require permission */ }
       }
       if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) refreshDevices();
       // Test TTS button
@@ -393,17 +536,17 @@
         const text = (document.getElementById('tts_text').value || '').trim();
         if (!text) return;
         const useBrowser = localStorage.getItem('pref_browser_tts') === '1';
-        if (useBrowser && 'speechSynthesis' in window) { const ut=new SpeechSynthesisUtterance(text); speechSynthesis.speak(ut); return; }
+        if (useBrowser && 'speechSynthesis' in window) { const ut = new SpeechSynthesisUtterance(text); speechSynthesis.speak(ut); return; }
         const useTts = localStorage.getItem('pref_tts') !== '0';
         if (!useTts) return;
         try {
-          const r = await fetch('/tts', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text }) });
+          const r = await fetch('/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
           if (!r.ok) return;
           const blob = await r.blob(); const url = URL.createObjectURL(blob);
           const audio = new Audio(url); const spk = localStorage.getItem('pref_speaker_id');
-          if (spk && typeof audio.setSinkId === 'function') { try { await audio.setSinkId(spk); } catch(e){} }
+          if (spk && typeof audio.setSinkId === 'function') { try { await audio.setSinkId(spk); } catch (e) { } }
           audio.play();
-        } catch(e){ console.error(e); }
+        } catch (e) { console.error(e); }
       };
     })();
     loadTraffic();
@@ -414,51 +557,51 @@
       const j = await r.json();
       const el = document.getElementById('c_latency');
       const chart = echarts.init(el);
-      chart.setOption({ xAxis:{type:'time', axisLabel:{ formatter:(val)=> dtf().format(new Date(val)) }}, yAxis:{type:'value', name:'ms'}, tooltip:{ trigger:'axis', formatter:(p)=>{ if (!p||!p.length) return ''; const d = new Date(p[0].value[0]); return dtf().format(d) + '<br/>' + p.map(i=>`${i.seriesName}: ${Math.round(i.value[1])} ms`).join('<br/>'); }}, series: j.series.map(s=>({name:s.name, type:'line', smooth:true, data:s.data})) });
+      chart.setOption({ xAxis: { type: 'time', axisLabel: { formatter: (val) => dtf().format(new Date(val)) } }, yAxis: { type: 'value', name: 'ms' }, tooltip: { trigger: 'axis', formatter: (p) => { if (!p || !p.length) return ''; const d = new Date(p[0].value[0]); return dtf().format(d) + '<br/>' + p.map(i => `${i.seriesName}: ${Math.round(i.value[1])} ms`).join('<br/>'); } }, series: j.series.map(s => ({ name: s.name, type: 'line', smooth: true, data: s.data })) });
     })();
     (async () => {
       const r = await fetch('/charts/interfaces/top?window_minutes=60&limit=10');
       const j = await r.json();
       const el = document.getElementById('c_topif');
       const chart = echarts.init(el);
-      const cats = (j.rows||[]).map(x=>x.iface);
-      const vals = (j.rows||[]).map(x=>x.avg_bps);
-      chart.setOption({ xAxis:{type:'category', data:cats}, yAxis:{type:'value', name:'bps'}, series:[{type:'bar', data:vals}] });
+      const cats = (j.rows || []).map(x => x.iface);
+      const vals = (j.rows || []).map(x => x.avg_bps);
+      chart.setOption({ xAxis: { type: 'category', data: cats }, yAxis: { type: 'value', name: 'bps' }, series: [{ type: 'bar', data: vals }] });
     })();
     (async () => {
       const r = await fetch('/charts/interfaces/errors_discards?window_minutes=60&limit=10');
       const j = await r.json();
       const el = document.getElementById('c_errdisc');
       const chart = echarts.init(el);
-      const cats = (j.rows||[]).map(x=>x.iface);
-      const vals = (j.rows||[]).map(x=>x.err_disc);
-      chart.setOption({ xAxis:{type:'category', data:cats}, yAxis:{type:'value'}, series:[{type:'bar', data:vals}] });
+      const cats = (j.rows || []).map(x => x.iface);
+      const vals = (j.rows || []).map(x => x.err_disc);
+      chart.setOption({ xAxis: { type: 'category', data: cats }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: vals }] });
     })();
     (async () => {
       const r = await fetch('/charts/availability?window_minutes=60');
       const j = await r.json();
       const el = document.getElementById('c_avail');
       const chart = echarts.init(el);
-      const cats = (j.rows||[]).map(x=>x.target);
-      const vals = (j.rows||[]).map(x=>x.up_pct);
-      chart.setOption({ xAxis:{type:'category', data:cats}, yAxis:{type:'value', name:'% up', min:0, max:100}, series:[{type:'bar', data:vals}] });
+      const cats = (j.rows || []).map(x => x.target);
+      const vals = (j.rows || []).map(x => x.up_pct);
+      chart.setOption({ xAxis: { type: 'category', data: cats }, yAxis: { type: 'value', name: '% up', min: 0, max: 100 }, series: [{ type: 'bar', data: vals }] });
     })();
     (async () => {
       const r = await fetch('/charts/bgp/sessions?window_minutes=60');
       const j = await r.json();
       const el = document.getElementById('c_bgp');
       const chart = echarts.init(el);
-      const cats = (j.rows||[]).map(x=>x.device);
-      const up = (j.rows||[]).map(x=>x.up);
-      const down = (j.rows||[]).map(x=>x.down);
-      chart.setOption({ xAxis:{type:'category', data:cats}, yAxis:{type:'value'}, legend:{}, series:[{name:'up', type:'bar', data:up},{name:'down', type:'bar', data:down}] });
+      const cats = (j.rows || []).map(x => x.device);
+      const up = (j.rows || []).map(x => x.up);
+      const down = (j.rows || []).map(x => x.down);
+      chart.setOption({ xAxis: { type: 'category', data: cats }, yAxis: { type: 'value' }, legend: {}, series: [{ name: 'up', type: 'bar', data: up }, { name: 'down', type: 'bar', data: down }] });
     })();
     (async () => {
       const r = await fetch('/charts/incidents/timeline?window_minutes=720');
       const j = await r.json();
       const el = document.getElementById('c_inc');
       el.innerHTML = '';
-      (j.rows||[]).forEach(x => {
+      (j.rows || []).forEach(x => {
         const d = document.createElement('div');
         const fmt = dtf();
         d.textContent = `${fmt.format(new Date(x.start))} – ${fmt.format(new Date(x.end))} | ${x.site} | ${x.severity || ''} | conf=${x.confidence}`;
@@ -470,18 +613,18 @@
       const j = await r.json();
       const el = document.getElementById('c_topapps');
       const chart = echarts.init(el);
-      const cats = (j.rows||[]).map(x=>x.app);
-      const vals = (j.rows||[]).map(x=>x.bytes);
-      chart.setOption({ xAxis:{type:'category', data:cats}, yAxis:{type:'value', name:'bytes'}, series:[{type:'bar', data:vals}] });
+      const cats = (j.rows || []).map(x => x.app);
+      const vals = (j.rows || []).map(x => x.bytes);
+      chart.setOption({ xAxis: { type: 'category', data: cats }, yAxis: { type: 'value', name: 'bytes' }, series: [{ type: 'bar', data: vals }] });
     })();
     (async () => {
       const r = await fetch('/charts/flow/top_asn?window_minutes=60&limit=10&role=dst&include_names=1');
       const j = await r.json();
       const el = document.getElementById('c_topasn');
       const chart = echarts.init(el);
-      const cats = (j.rows||[]).map(x=>x.label || x.asn);
-      const vals = (j.rows||[]).map(x=>x.bytes);
-      chart.setOption({ xAxis:{type:'category', data:cats}, yAxis:{type:'value', name:'bytes'}, series:[{type:'bar', data:vals}] });
+      const cats = (j.rows || []).map(x => x.label || x.asn);
+      const vals = (j.rows || []).map(x => x.bytes);
+      chart.setOption({ xAxis: { type: 'category', data: cats }, yAxis: { type: 'value', name: 'bytes' }, series: [{ type: 'bar', data: vals }] });
     })();
     (async () => {
       const r = await fetch('/charts/flow/sankey?window_minutes=60&mode=app_to_asn');
@@ -508,10 +651,10 @@
       const y = j.sites || [];
       // Build heatmap data [xIndex, yIndex, value]
       const data = [];
-      for (let yi=0; yi<y.length; yi++) {
-        for (let xi=0; xi<x.length; xi++) {
+      for (let yi = 0; yi < y.length; yi++) {
+        for (let xi = 0; xi < x.length; xi++) {
           const v = (j.matrix[yi] || [])[xi];
-          if (v !== null && v !== undefined) data.push([xi, yi, Math.round(v*10)/10]);
+          if (v !== null && v !== undefined) data.push([xi, yi, Math.round(v * 10) / 10]);
         }
       }
       chart.setOption({
@@ -528,14 +671,14 @@
       const j = await r.json();
       const el = document.getElementById('c_map');
       const chart = echarts.init(el);
-      const points = (j.sites||[]).map(s => ({
+      const points = (j.sites || []).map(s => ({
         name: s.name,
         value: [s.lon, s.lat, s.availability || 0],
         alarms: s.alarms || {},
         id: s.id
       }));
-      const lines = (j.links||[]).map(l => ({
-        coords: [[l.a.lon, l.a.lat],[l.b.lon, l.b.lat]],
+      const lines = (j.links || []).map(l => ({
+        coords: [[l.a.lon, l.a.lat], [l.b.lon, l.b.lat]],
         value: l.util_pct,
         capacity: l.capacity_mbps,
         id: l.id
@@ -546,7 +689,7 @@
             if (p.seriesType === 'scatter') {
               const v = p.value || []; const a = p.data.alarms || {};
               const avail = (v[2] != null) ? v[2].toFixed(1) + '% up' : 'n/a';
-              const sev = Object.entries(a).map(([k,v])=>`${k}:${v}`).join(', ');
+              const sev = Object.entries(a).map(([k, v]) => `${k}:${v}`).join(', ');
               return `${p.data.name}<br/>Avail: ${avail}<br/>Alarms: ${sev}`;
             } else {
               const util = (p.value != null) ? p.value.toFixed(1) + '% util' : 'n/a';
@@ -554,27 +697,56 @@
             }
           }
         },
-        geo: { map: 'world', roam: true, label:{show:false}, itemStyle:{areaColor:'#eee', borderColor:'#aaa'} },
+        geo: { map: 'world', roam: true, label: { show: false }, itemStyle: { areaColor: '#eee', borderColor: '#aaa' } },
         visualMap: [
-          { min:0, max:100, calculable:true, orient:'vertical', right: '2%', top: 'middle', seriesIndex: 0, text: ['Site up %',''] },
-          { min:0, max:100, calculable:true, orient:'vertical', right: '2%', top: '10%', seriesIndex: 1, text: ['Link util %',''] }
+          { min: 0, max: 100, calculable: true, orient: 'vertical', right: '2%', top: 'middle', seriesIndex: 0, text: ['Site up %', ''] },
+          { min: 0, max: 100, calculable: true, orient: 'vertical', right: '2%', top: '10%', seriesIndex: 1, text: ['Link util %', ''] }
         ],
         series: [
           {
             name: 'sites', type: 'scatter', coordinateSystem: 'geo', data: points,
-            symbolSize: (val)=> 8 + (val[2] != null ? Math.max(0, (100 - val[2]))/15 : 0),
+            symbolSize: (val) => 8 + (val[2] != null ? Math.max(0, (100 - val[2])) / 15 : 0),
             encode: { tooltip: 2 }
           },
           {
             name: 'links', type: 'lines', coordinateSystem: 'geo', data: lines,
-            lineStyle: { width: 2, color: '#888' },
-            effect: { show: false }
           }
         ]
       });
     })();
+    // Zabbix Charts
+    {
+      const btn = document.getElementById('z_load');
+      btn.onclick = async () => {
+        const ids = document.getElementById('z_items').value;
+        if (!ids) return;
+        try {
+          const r = await fetch(`/api/zabbix/history?item_ids=${ids}&limit=100`);
+          if (!r.ok) throw new Error('Failed to fetch');
+          const j = await r.json();
+          const el = document.getElementById('c_zabbix');
+          const chart = echarts.init(el);
+          // Group by itemid
+          const series = {};
+          (j.history || []).forEach(pt => {
+            if (!series[pt.itemid]) series[pt.itemid] = [];
+            series[pt.itemid].push([parseInt(pt.clock) * 1000, parseFloat(pt.value)]);
+          });
+          chart.setOption({
+            tooltip: { trigger: 'axis' },
+            xAxis: { type: 'time' },
+            yAxis: { type: 'value' },
+            series: Object.keys(series).map(k => ({
+              name: `Item ${k}`,
+              type: 'line',
+              data: series[k].sort((a, b) => a[0] - b[0])
+            }))
+          });
+        } catch (e) { console.error(e); alert('Error loading Zabbix data'); }
+      };
+    }
     // Health summary refresher
-    (function healthLoop(){
+    (function healthLoop() {
       const el = document.getElementById('svc_health');
       const toasts = document.getElementById('toasts');
       const prev = { db: null, stt: null, tts: null, flow: null };
@@ -582,22 +754,22 @@
       try {
         const saved = JSON.parse(localStorage.getItem('health_prev') || 'null');
         if (saved && typeof saved === 'object') {
-          ['db','stt','tts','flow'].forEach(k=>{ if (k in saved) prev[k] = saved[k]; });
+          ['db', 'stt', 'tts', 'flow'].forEach(k => { if (k in saved) prev[k] = saved[k]; });
         }
-      } catch {}
+      } catch { }
       // Request browser notification permission
       if (window.Notification && Notification.permission === 'default') {
-        Notification.requestPermission().catch(()=>{});
+        Notification.requestPermission().catch(() => { });
       }
-      function showToast(kind, ok, extra){
+      function showToast(kind, ok, extra) {
         const div = document.createElement('div');
         div.className = 'toast ' + (ok ? 'ok' : 'err');
         const cap = kind.toUpperCase();
         div.textContent = `${cap} ${ok ? 'OK' : 'DOWN'}${extra || ''}`;
         toasts.appendChild(div);
-        setTimeout(()=>{ div.style.opacity='0'; div.style.transition='opacity .4s'; setTimeout(()=>div.remove(), 400); }, 5000);
+        setTimeout(() => { div.style.opacity = '0'; div.style.transition = 'opacity .4s'; setTimeout(() => div.remove(), 400); }, 5000);
       }
-      async function step(){
+      async function step() {
         try {
           const r = await fetch('/health/summary');
           const j = await r.json();
@@ -607,29 +779,29 @@
             ['tts', j.tts],
             ['flow', j.flow],
           ];
-          el.innerHTML = items.map(([k,v])=>{
+          el.innerHTML = items.map(([k, v]) => {
             const ok = v && v.ok; const extra = v && v.recent ? ` (${v.recent})` : '';
-            return `<div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${ok?'#2ecc71':'#e74c3c'};margin-right:8px;"></span>${k.toUpperCase()} ${ok?'OK':'DOWN'}${extra}</div>`;
+            return `<div><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${ok ? '#2ecc71' : '#e74c3c'};margin-right:8px;"></span>${k.toUpperCase()} ${ok ? 'OK' : 'DOWN'}${extra}</div>`;
           }).join('');
           // LLM metrics
           const lm = j.llm || { count: 0, avg_ms: 0 };
           document.getElementById('llm_metrics').innerHTML = `<div><b>Requests:</b> ${lm.count}</div><div><b>Avg latency:</b> ${Math.round(lm.avg_ms)} ms</div>`;
           // Detect transitions and toast
-          items.forEach(([k,v])=>{
+          items.forEach(([k, v]) => {
             const ok = !!(v && v.ok);
             if (prev[k] === null) { prev[k] = ok; return; }
             if (ok !== prev[k]) {
-              const extra = (k==='flow' && v && v.recent) ? ` (${v.recent})` : '';
+              const extra = (k === 'flow' && v && v.recent) ? ` (${v.recent})` : '';
               showToast(k, ok, extra);
               // Browser notification on DOWN
               if (!ok && window.Notification && Notification.permission === 'granted') {
-                try { new Notification(`${k.toUpperCase()} DOWN`, { body: `Service reported down${extra}` }); } catch(e){}
+                try { new Notification(`${k.toUpperCase()} DOWN`, { body: `Service reported down${extra}` }); } catch (e) { }
               }
               prev[k] = ok;
             }
           });
           // Persist current status
-          try { localStorage.setItem('health_prev', JSON.stringify(prev)); } catch {}
+          try { localStorage.setItem('health_prev', JSON.stringify(prev)); } catch { }
         } catch (e) {
           el.textContent = 'Health check failed';
         } finally {
@@ -640,4 +812,5 @@
     })();
   </script>
 </body>
+
 </html>

@@ -1,7 +1,7 @@
 import os
 from typing import Optional, Dict, Any
 
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel
 
 from .llm import LLMClient, LLMConfig
@@ -10,6 +10,7 @@ from .tools.rag import RAGTools
 from .integrations.zabbix import ZabbixEvent
 from .integrations.sandvine import SandvineMetric
 from .correlation import correlate
+from .integrations.zabbix_client import ZabbixClient
 from .webhooks.zabbix import parse_payload as parse_zabbix_webhook
 from .state import (
     add_zabbix_events,
@@ -142,11 +143,11 @@ def create_app() -> FastAPI:
             },
         }
 
+    settings = load_settings()
     llm_cfg = build_llm_config_from_settings(settings)
     llm = LLMClient(llm_cfg)
     net_tools = NetworkTools()
     rag_tools = RAGTools()
-    settings = load_settings()
     _apply_logging(settings)
 
     # Initialize database (SQLite by default)
@@ -765,6 +766,30 @@ def create_app() -> FastAPI:
             for r in c.execute(sql, params):
                 writer.writerow([r[0], r[1], r[2], r[3] or ""])
         return Response(content=buf.getvalue(), media_type="text/csv")
+
+    @app.get("/api/zabbix/history")
+    async def zabbix_history_proxy(
+        request: Request,
+        item_ids: str,
+        limit: int = 100,
+        time_from: int | None = None,
+        time_till: int | None = None,
+    ):
+        """Proxy to Zabbix history.get (read-only)."""
+        if not request.session.get("auth_user"):
+            raise HTTPException(status_code=401, detail="Login required")
+        settings = load_settings()
+        if not settings.zabbix_url or not settings.zabbix_api_token:
+            raise HTTPException(status_code=503, detail="Zabbix not configured")
+        
+        client = ZabbixClient(settings.zabbix_url, settings.zabbix_api_token)
+        try:
+            ids = item_ids.split(",")
+            data = client.get_history(ids, limit=limit, time_from=time_from, time_till=time_till)
+            return {"history": data}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
 
     @app.get("/admin/audit", response_class=HTMLResponse)
     async def admin_audit(request: Request, q: str | None = None, action: str | None = None, page: int = 1, page_size: int = 200) -> HTMLResponse:

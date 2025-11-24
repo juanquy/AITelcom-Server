@@ -179,7 +179,7 @@ class AuditEventModel(Base):
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     action: Mapped[str] = mapped_column(String(128))
     target: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    metadata: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class PendingActionModel(Base):
@@ -442,10 +442,10 @@ def update_profile(user_id: int, data: dict) -> dict:
         }
 
 
-def log_audit(user_id: int | None, action: str, target: str | None = None, metadata: dict | None = None) -> None:
+def log_audit(user_id: int | None, action: str, target: str | None = None, meta: dict | None = None) -> None:
     engine = get_engine()
     with Session(engine) as s:
-        s.add(AuditEventModel(ts=datetime.now().astimezone(), user_id=user_id, action=action, target=target, metadata=metadata))
+        s.add(AuditEventModel(ts=datetime.now().astimezone(), user_id=user_id, action=action, target=target, meta=meta))
         s.commit()
 
 
