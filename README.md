@@ -1,6 +1,6 @@
 # Telcom AI Server (Self-Hosted, No Copilot)
 
-An in-house, Fedora-first AI platform to build agentic automation for fiber and wireless networks. No Microsoft Copilot or external calls required. Primary deployment target: LXD containers (Linux Containers). Legacy Docker/Kubernetes assets remain for reference.
+An in-house, Ubuntu/Debian-first AI platform to build agentic automation for fiber and wireless networks. No Microsoft Copilot or external calls required. Primary deployment target: LXD containers (Linux Containers). Legacy Docker/Kubernetes assets remain for reference.
 
 ## Highlights
 - FastAPI service exposing `/chat`, `/actions`, web UI, and webhooks
