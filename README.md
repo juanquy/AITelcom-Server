@@ -1,37 +1,41 @@
-# Telcom AI Server (Self-Hosted, Agentic NOC Assistant)
+# Telcom AI Server (Self-Hosted, Proactive NOC Assistant)
 
 **An autonomous, privacy-first AI platform designed for Telecom Network Operations Centers (NOCs).**
 
 > 🚫 **No Microsoft Copilot.** 🚫 **No External Cloud Calls.** 🔒 **100% Self-Hosted.**
 
 ## 🧐 What is this?
-Telcom AI Server is an **Agentic AI Assistant** that lives inside your network. Unlike generic chatbots (ChatGPT, Copilot), this system connects directly to your infrastructure to perform real work. It acts as a "Level 1.5" support engineer that can:
-- **Diagnose Issues**: "Why is the site in Austin down?" (Correlates alarms, logs, and traffic).
-- **Verify Health**: "Check the optical levels on all core routers." (Connects via NAPALM/SSH).
-- **Plan Changes**: "Propose a plan to drain traffic from Core-A." (Generates dry-run config plans).
+Telcom AI Server is a **Proactive Agentic AI Assistant** that continuously monitors your network and intelligently alerts operators BEFORE issues escalate. Unlike reactive chatbots (ChatGPT, Copilot), this system:
 
-It is built for **Fiber ISPs, Wireless ISPs (WISPs), and Private 5G networks** where data privacy and operational autonomy are critical.
+- **Watches Continuously**: Monitors all devices 24/7 via SNMP, gNMI, and Zabbix
+- **Detects Anomalies**: Uses statistical baselines and machine learning to spot unusual behavior
+- **Explains Intelligently**: LLM-powered root cause analysis tells you "why" and "what to do"
+- **Acts Proactively**: Pushes insights to operators instead of waiting for questions
+- **Fixes Safely**: Can execute remediation actions after human approval
+
+It is built for **Fiber ISPs, Wireless ISPs (WISPs), and Private 5G networks** where data privacy and operational autonomy are critical. Supports multi-vendor environments including **Calix** (Cloud, CMS, SMx), **Cambium** (cnMaestro), **Cisco**, **Juniper**, and **Nokia** equipment.
 
 ## 🎯 Objective
-The goal is to reduce the "Mean Time to Innocence" (MTTI) and "Mean Time to Resolution" (MTTR) for network operators. By automating the initial triage and data gathering, human engineers can focus on complex problem-solving rather than repetitive CLI commands.
+Reduce **Mean Time to Innocence (MTTI)** and **Mean Time to Resolution (MTTR)** by catching problems before customers complain. The AI acts as a "Level 1.5 NOC Analyst" that never sleeps, watching for fiber degradation, CPU spikes, bandwidth saturation, and other anomalies.
 
 ## 💡 How it Works
-1.  **The Brain (LLM)**: Uses a local Large Language Model (like Llama 3 or Qwen 2.5) to understand natural language.
-2.  **The Tools (Agentic Layer)**: The LLM doesn't just chat; it selects **Tools** to interact with the world:
-    - **Zabbix**: For active alarms and history.
-    - **NAPALM**: For talking to Cisco/Juniper/Nokia devices.
-    - **Sandvine/Flows**: For traffic analysis.
-3.  **The Guardrails**: The system is "Human-in-the-Loop" by default. It can *read* safely, but *actions* (config changes) generate a **Plan** that requires human approval.
+1. **Continuous Monitoring**: SNMP/gNMI pollers collect metrics every 30 seconds (CPU, memory, optical power, bandwidth)
+2. **Baseline Learning**: System learns "normal" behavior for each device over 7 days
+3. **Anomaly Detection**: Statistical Z-score analysis flags deviations >3 standard deviations
+4. **AI Root Cause Analysis**: LLM explains "why" the anomaly occurred and recommends actions
+5. **Proactive Insights Console**: Dedicated tab in `/console` visualizing anomalies, device health, and optical signal levels
+6. **Human-Approved Remediation**: AI proposes fixes, operator approves, system executes with auto-rollback
 
 ## 🆚 Comparison
-| Feature | Telcom AI Server | Generic Chatbots (ChatGPT) | Traditional Automation (Ansible) |
-| :--- | :--- | :--- | :--- |
-| **Focus** | Telecom / NetOps | General Knowledge | Static Playbooks |
-| **Data Privacy** | 100% Local / Private | Cloud-based | Local |
-| **Reasoning** | Agentic (Decides what to do) | Passive (Answers text) | None (Follows script) |
-| **Connectivity** | SSH, SNMP, Zabbix API | None | SSH, API |
+| Feature | Telcom AI Server | Generic Chatbots (ChatGPT) | Traditional Automation (Ansible) | Zabbix/Grafana |
+| :--- | :--- | :--- | :--- | :--- |
+| **Focus** | Telecom / NetOps | General Knowledge | Static Playbooks | Visualization |
+| **Data Privacy** | 100% Local / Private | Cloud-based | Local | Local |
+| **Reasoning** | Agentic (Decides what to do) | Passive (Answers text) | None (Follows script) | Rule-based Alerts |
+| **Monitoring** | Proactive (Watches 24/7) | Reactive (Waits for questions) | On-demand | Passive Dashboards |
+| **Root Cause** | LLM-powered Analysis | N/A | N/A | Manual Investigation |
 
-*While tools like **NetBox** (Source of Truth) and **Ansible** (Execution) exist, Telcom AI Server sits *above* them, acting as the reasoning engine that decides *when* and *how* to use them.*
+*While tools like **Zabbix** (Metrics) and **Ansible** (Automation) exist, Telcom AI Server sits *above* them, acting as the reasoning engine that correlates data and decides *when* and *how* to act.*
 
 ---
 
@@ -84,6 +88,7 @@ The goal is to reduce the "Mean Time to Innocence" (MTTI) and "Mean Time to Reso
 ## 📂 Repo Layout
 - `services/server`: Core application code.
 - `services/server/agent`: The brain (Orchestrator & Tools).
+- `services/server/monitoring`: Proactive monitoring engine (SNMP, Anomaly Detection, Correlation).
 - `deploy/`: Installation scripts for Ubuntu.
 - `infra/`: Legacy Docker/LXD assets.
 

@@ -150,12 +150,16 @@
     <span class="tab-icon">⚙️</span>
     <span class="tab-label">Settings</span>
   </button>
+  <button class="tab-btn" data-tab="proactive" onclick="switchTab('proactive')">
+    <span class="tab-icon">🔍</span>
+    <span class="tab-label">Proactive Insights</span>
+  </button>
 </div>
 
 <!-- Tab 1: Live Monitoring -->
 <div class="tab-content active" data-tab-content="monitoring">
   <div class="console-grid">
-    <div class="panel">
+    <div class="panel" style="grid-column: 1 / span 2;">
       <h3>Aggregate Traffic (last 60m)</h3>
       <div id="c_traffic" style="height:100%; width:100%;"></div>
     </div>
@@ -183,10 +187,7 @@
       <h3>BGP Sessions (up/down)</h3>
       <div id="c_bgp" style="height:100%; width:100%;"></div>
     </div>
-    <div class="panel">
-      <h3>Incidents Timeline (latest)</h3>
-      <div id="c_inc" style="height:100%; overflow:auto;"></div>
-    </div>
+    <!-- Incidents panel moved to Proactive Insights tab -->
   </div>
 </div>
 <!-- End Tab 1: Live Monitoring -->
@@ -326,6 +327,29 @@
   </div>
 </div>
 <!-- End Tab 5: Settings -->
+
+<!-- Tab 6: Proactive Insights -->
+<div class="tab-content" data-tab-content="proactive">
+  <div class="console-grid">
+    <div class="panel" style="grid-column:1 / span 2">
+      <h3>AI Detected Anomalies (Timeline)</h3>
+      <div id="c_anomalies" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel">
+      <h3>Device Health (CPU/Mem/Temp)</h3>
+      <div id="c_device_health" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel">
+      <h3>Optical Health (Rx/Tx Power)</h3>
+      <div id="c_optical_health" style="height:100%; width:100%;"></div>
+    </div>
+    <div class="panel" style="grid-column: 1 / span 2;">
+      <h3>Correlated Incidents (AI + Zabbix)</h3>
+      <div id="c_inc" style="height:100%; overflow:auto;"></div>
+    </div>
+  </div>
+</div>
+<!-- End Tab 6: Proactive Insights -->
 
 <!-- Floating Agent Chat Widget -->
 <div id="floating-chat" class="floating-chat-widget">
@@ -534,6 +558,91 @@
       grid: { top: 30, bottom: 30, left: 40, right: 20 },
       series: [{ type: 'bar', data: vals, itemStyle: { borderRadius: [4, 4, 0, 0] } }]
     });
+  }
+
+  async function loadAnomalies() {
+    try {
+      const r = await fetch('/charts/anomalies?window_minutes=60');
+      const j = await r.json();
+      const el = document.getElementById('c_anomalies');
+      if (!el) return;
+      const chart = echarts.init(el, 'dark');
+      chart.setOption({
+        backgroundColor: 'transparent',
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { color: '#cbd5e1' } },
+        xAxis: { type: 'time', splitLine: { show: false } },
+        yAxis: { type: 'value', name: 'Z-Score', splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } } },
+        grid: { top: 30, bottom: 30, left: 50, right: 20 },
+        series: j.series.map(s => ({
+          name: s.name,
+          type: 'scatter',
+          symbolSize: 10,
+          data: s.data,
+          itemStyle: {
+            color: s.name === 'critical' ? '#ef4444' : (s.name === 'warning' ? '#f59e0b' : '#3b82f6')
+          }
+        }))
+      });
+    } catch (e) { console.error("Failed to load anomalies", e); }
+  }
+
+  async function loadDeviceHealth() {
+    try {
+      const r = await fetch('/charts/device-health');
+      const j = await r.json();
+      const el = document.getElementById('c_device_health');
+      if (!el) return;
+      const chart = echarts.init(el, 'dark');
+      // Simple bar chart for now
+      // Check if data exists
+      if (!j.cpu || !j.cpu.length) return;
+
+      const devices = j.cpu.map(d => d.name);
+      const cpu = j.cpu.map(d => d.value);
+      const mem = j.memory.map(d => d.value);
+
+      chart.setOption({
+        backgroundColor: 'transparent',
+        tooltip: { trigger: 'axis' },
+        legend: { top: 0, textStyle: { color: '#cbd5e1' } },
+        xAxis: { type: 'category', data: devices },
+        yAxis: { type: 'value', max: 100 },
+        series: [
+          { name: 'CPU %', type: 'bar', data: cpu },
+          { name: 'Mem %', type: 'bar', data: mem }
+        ]
+      });
+    } catch (e) { console.error("Failed to load device health", e); }
+  }
+
+  async function loadOpticalHealth() {
+    try {
+      const r = await fetch('/charts/optical-health');
+      const j = await r.json();
+      const el = document.getElementById('c_optical_health');
+      if (!el) return;
+      const chart = echarts.init(el, 'dark');
+
+      if (!j.data || !j.data.length) return;
+
+      chart.setOption({
+        backgroundColor: 'transparent',
+        tooltip: {
+          formatter: function (param) {
+            return param.data.name + '<br/>Rx: ' + param.data.value[0] + ' dBm<br/>Tx: ' + param.data.value[1] + ' dBm';
+          }
+        },
+        xAxis: { name: 'Rx Power (dBm)', type: 'value', min: -40, max: 0 },
+        yAxis: { name: 'Tx Power (dBm)', type: 'value', min: -40, max: 0 },
+        series: [{
+          type: 'scatter',
+          data: j.data,
+          symbolSize: 10,
+          itemStyle: { color: '#10b981' }
+        }]
+      });
+    } catch (e) { console.error("Failed to load optical health", e); }
   }
 
   async function send() {
@@ -794,6 +903,9 @@
   })();
   loadTraffic();
   loadAlarms();
+  loadAnomalies();
+  loadDeviceHealth();
+  loadOpticalHealth();
   (async () => {
     await loadProfileLocale();
     const r = await fetch('/charts/latency?window_minutes=60');

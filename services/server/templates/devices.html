@@ -84,6 +84,21 @@
                         <input type="password" class="form-control form-control-sm" id="d_secret"
                             placeholder="Enable secret" style="max-width: 250px;">
                     </div>
+                    <div class="mb-2">
+                        <label class="form-label small">SNMP Community (Optional)</label>
+                        <input type="text" class="form-control form-control-sm" id="d_snmp_community"
+                            placeholder="public" style="max-width: 250px;">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small">Vendor (SNMP)</label>
+                        <select class="form-select form-select-sm" id="d_vendor" style="max-width: 250px;">
+                            <option value="">Auto-detect / None</option>
+                            <option value="mikrotik">Mikrotik</option>
+                            <option value="fortinet">Fortinet</option>
+                            <option value="juniper">Juniper</option>
+                            <option value="nokia">Nokia</option>
+                        </select>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer">
@@ -186,6 +201,8 @@
         document.getElementById('d_user').value = d.username;
         document.getElementById('d_pass').value = d.password;
         document.getElementById('d_secret').value = (d.optional_args && d.optional_args.secret) || '';
+        document.getElementById('d_snmp_community').value = (d.optional_args && d.optional_args.snmp_community) || '';
+        document.getElementById('d_vendor').value = (d.optional_args && d.optional_args.vendor) || '';
         document.getElementById('editIndex').value = i;
         modal.show();
     }
@@ -196,6 +213,8 @@
         const user = document.getElementById('d_user').value;
         const pass = document.getElementById('d_pass').value;
         const secret = document.getElementById('d_secret').value;
+        const snmp = document.getElementById('d_snmp_community').value;
+        const vendor = document.getElementById('d_vendor').value;
         const idx = parseInt(document.getElementById('editIndex').value);
 
         if (!host || !user || !pass) {
@@ -203,12 +222,17 @@
             return;
         }
 
+        const optional = {};
+        if (secret) optional.secret = secret;
+        if (snmp) optional.snmp_community = snmp;
+        if (vendor) optional.vendor = vendor;
+
         const newDev = {
             hostname: host,
             driver: driver,
             username: user,
             password: pass,
-            optional_args: secret ? { secret: secret } : {}
+            optional_args: optional
         };
 
         if (idx >= 0) {

@@ -6,11 +6,15 @@ from ..config import (
     load_juniper_from_env,
     load_nokia_from_env,
     load_cambium_from_env,
+    load_calix_cloud_from_env,
+    load_calix_cms_from_env,
+    load_calix_smx_from_env,
 )
 from .vendors.cisco import CiscoTools
 from .vendors.juniper import JuniperTools
 from .vendors.nokia import NokiaSROSTools
 from .vendors.cambium import CambiumTools
+from .vendors.calix import CalixTools, CalixCloudConfig, CalixCMSConfig, CalixSMxConfig
 
 
 class NetworkTools:
@@ -20,6 +24,8 @@ class NetworkTools:
         self._juniper: Optional[JuniperTools] = None
         self._nokia: Optional[NokiaSROSTools] = None
         self._cambium: Optional[CambiumTools] = None
+        self._calix: Optional[CalixTools] = None
+        
         cisco_cfg = load_cisco_from_env()
         if cisco_cfg.host and cisco_cfg.username and cisco_cfg.password:
             self._cisco = CiscoTools(
@@ -46,6 +52,44 @@ class NetworkTools:
             self._cambium = CambiumTools(
                 base_url=cambium_cfg.base_url,
                 api_token=cambium_cfg.api_token,
+            )
+        
+        # Initialize Calix tools if any platform is configured
+        calix_cloud_cfg = load_calix_cloud_from_env()
+        calix_cms_cfg = load_calix_cms_from_env()
+        calix_smx_cfg = load_calix_smx_from_env()
+        
+        cloud_config = None
+        if calix_cloud_cfg.base_url and calix_cloud_cfg.client_id and calix_cloud_cfg.client_secret:
+            cloud_config = CalixCloudConfig(
+                base_url=calix_cloud_cfg.base_url,
+                client_id=calix_cloud_cfg.client_id,
+                client_secret=calix_cloud_cfg.client_secret,
+                org_id=calix_cloud_cfg.org_id,
+            )
+        
+        cms_config = None
+        if calix_cms_cfg.base_url and calix_cms_cfg.username and calix_cms_cfg.password:
+            cms_config = CalixCMSConfig(
+                base_url=calix_cms_cfg.base_url,
+                username=calix_cms_cfg.username,
+                password=calix_cms_cfg.password,
+                snmp_community=calix_cms_cfg.snmp_community,
+            )
+        
+        smx_config = None
+        if calix_smx_cfg.base_url and calix_smx_cfg.api_token:
+            smx_config = CalixSMxConfig(
+                base_url=calix_smx_cfg.base_url,
+                api_token=calix_smx_cfg.api_token,
+            )
+        
+        # Initialize CalixTools if at least one platform is configured
+        if cloud_config or cms_config or smx_config:
+            self._calix = CalixTools(
+                cloud_config=cloud_config,
+                cms_config=cms_config,
+                smx_config=smx_config,
             )
 
     def read_device_facts(self, device: str) -> Dict[str, Any]:
@@ -86,6 +130,43 @@ class NetworkTools:
                     return {"device": device, **data}
                 except Exception as e:
                     return {"device": device, "error": str(e)}
+        
+        if self._calix:
+            # Support 'calix:<device_id>', 'calix-cloud:<device_id>', 'calix-cms:<device_id>', 'calix-smx:<device_id>'
+            if device.startswith("calix-cloud:"):
+                dev_id = device.split(":", 1)[1]
+                try:
+                    data = self._calix.get_device(dev_id, platform="cloud")
+                    return {"device": device, **data}
+                except Exception as e:
+                    return {"device": device, "error": str(e)}
+            elif device.startswith("calix-cms:"):
+                dev_id = device.split(":", 1)[1]
+                try:
+                    data = self._calix.get_device(dev_id, platform="cms")
+                    return {"device": device, **data}
+                except Exception as e:
+                    return {"device": device, "error": str(e)}
+            elif device.startswith("calix-smx:"):
+                dev_id = device.split(":", 1)[1]
+                try:
+                    data = self._calix.get_device(dev_id, platform="smx")
+                    return {"device": device, **data}
+                except Exception as e:
+                    return {"device": device, "error": str(e)}
+            elif device.startswith("calix:"):
+                dev_id = device.split(":", 1)[1]
+                try:
+                    data = self._calix.get_device(dev_id)
+                    return {"device": device, **data}
+                except Exception as e:
+                    return {"device": device, "error": str(e)}
+            elif device == "calix":
+                try:
+                    data = self._calix.list_devices()
+                    return {"device": device, **data}
+                except Exception as e:
+                    return {"device": device, "error": str(e)}
         # Fallback stub or simulation
         if os.getenv("SIMULATION_MODE", "0") == "1" or device.startswith("sim-"):
             return self._simulate_facts(device)
@@ -117,6 +198,20 @@ class NetworkTools:
             dev_id = device.split(":", 1)[1]
             try:
                 info = self._cambium.get_interface_status(dev_id, interface)
+                if isinstance(info, dict):
+                    return {"device": device, "interface": interface, **info}
+                return {"device": device, "interface": interface, "data": info}
+            except Exception as e:
+                return {"device": device, "interface": interface, "error": str(e)}
+        
+        if self._calix and device.startswith("calix"):
+            # Extract device ID from prefix
+            if ":" in device:
+                dev_id = device.split(":", 1)[1]
+            else:
+                dev_id = device
+            try:
+                info = self._calix.get_interface_status(dev_id, interface)
                 if isinstance(info, dict):
                     return {"device": device, "interface": interface, **info}
                 return {"device": device, "interface": interface, "data": info}

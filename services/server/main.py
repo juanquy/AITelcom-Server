@@ -1,4 +1,8 @@
 import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
 from typing import Optional, Dict, Any, List
 
 from fastapi import FastAPI, HTTPException, Header, Depends
@@ -282,6 +286,20 @@ def create_app() -> FastAPI:
 
             asyncio.create_task(syn_loop())
 
+    # Proactive Monitoring startup
+    @app.on_event("startup")
+    async def startup_monitoring():
+        from .monitoring.startup import start_snmp_monitoring, start_anomaly_detection, start_prediction_engine
+        await start_snmp_monitoring(app)
+        await start_anomaly_detection(app)
+        await start_prediction_engine(app)
+
+    @app.on_event("shutdown")
+    async def stop_monitoring():
+        """Clean up monitoring tasks on shutdown."""
+        from .monitoring.startup import stop_monitoring_tasks
+        await stop_monitoring_tasks(app)
+
     # --- ASN registry seed (optional) ---
     @app.on_event("startup")
     async def maybe_seed_asn_registry():
@@ -451,6 +469,104 @@ def create_app() -> FastAPI:
             return {"metrics": db_recent_sand(limit)}
         metrics = get_recent_sandvine(limit)
         return {"metrics": [m.model_dump() for m in metrics]}
+
+    # --- Proactive Monitoring & Active Insights ---
+
+    @app.get("/dashboard/insights", response_class=HTMLResponse)
+    async def insights_dashboard(request: Request) -> HTMLResponse:
+        """Active Insights dashboard page."""
+        from fastapi.templating import Jinja2Templates
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        return templates.TemplateResponse("insights_dashboard.html", {
+            "request": request,
+            "is_admin": is_admin(request)
+        })
+
+    @app.get("/api/monitoring/active-insights")
+    async def get_active_insights() -> Dict[str, Any]:
+        """Get all active anomalies and statistics."""
+        try:
+            from .monitoring.anomaly_detector import AnomalyDetector
+            detector = AnomalyDetector()
+            
+            anomalies = detector.get_active_anomalies(limit=50)
+            
+            # Calculate stats
+            critical_count = sum(1 for a in anomalies if a["severity"] == "critical")
+            warning_count = sum(1 for a in anomalies if a["severity"] == "warning")
+            info_count = sum(1 for a in anomalies if a["severity"] == "info")
+            
+            # Get resolved count for today
+            from datetime import datetime, timedelta
+            from sqlalchemy import select, and_
+            from .db import get_engine, AnomalyEventModel
+            from sqlalchemy.orm import Session
+            
+            today_start = datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+            with Session(get_engine()) as session:
+                resolved_query = select(AnomalyEventModel).where(
+                    and_(
+                        AnomalyEventModel.resolved_at >= today_start,
+                        AnomalyEventModel.resolved_at.isnot(None)
+                    )
+                )
+                resolved_today = len(list(session.execute(resolved_query).scalars()))
+            
+            return {
+                "anomalies": anomalies,
+                "stats": {
+                    "critical": critical_count,
+                    "warning": warning_count,
+                    "info": info_count,
+                    "resolved_today": resolved_today,
+                }
+            }
+        except Exception as e:
+            logger = __import__("logging").getLogger(__name__)
+            logger.error(f"Failed to get active insights: {e}")
+            return {
+                "anomalies": [],
+                "stats": {
+                    "critical": 0,
+                    "warning": 0,
+                    "info": 0,
+                    "resolved_today": 0,
+                }
+            }
+
+    @app.post("/api/monitoring/anomaly/{anomaly_id}/resolve")
+    async def resolve_anomaly(anomaly_id: int) -> Dict[str, str]:
+        """Mark an anomaly as resolved."""
+        try:
+            from .monitoring.anomaly_detector import AnomalyDetector
+            detector = AnomalyDetector()
+            detector.mark_anomaly_resolved(anomaly_id)
+            return {"status": "ok", "message": "Anomaly resolved"}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.post("/api/monitoring/anomaly/{anomaly_id}/analyze")
+    async def analyze_anomaly_endpoint(anomaly_id: int) -> Dict[str, Any]:
+        """Trigger LLM analysis for a specific anomaly."""
+        try:
+            from .monitoring.root_cause import RootCauseAnalyzer
+            analyzer = RootCauseAnalyzer(llm)
+            analysis = await analyzer.analyze_anomaly(anomaly_id)
+            return {"status": "ok", "analysis": analysis}
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=str(e))
+
+    @app.post("/api/monitoring/anomaly/{anomaly_id}/feedback")
+    async def anomaly_feedback(anomaly_id: int, feedback: str) -> Dict[str, str]:
+        """Provide operator feedback on anomaly detection accuracy."""
+        try:
+            from .monitoring.anomaly_detector import AnomalyDetector
+            detector = AnomalyDetector()
+            detector.provide_feedback(anomaly_id, feedback)
+            return {"status": "ok", "message": "Feedback recorded"}
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
 
     # --- Auth + UI ---
 
@@ -2102,7 +2218,79 @@ def create_app() -> FastAPI:
             request.session["correlate_preview"] = {"error": str(e)}
         return RedirectResponse(url="/ui", status_code=303)
 
-    # --- Device Management API ---
+    # --- Proactive Monitoring Charts ---
+
+    @app.get("/charts/anomalies")
+    async def chart_anomalies(window_minutes: int = 60) -> Dict[str, Any]:
+        """ECharts data for anomaly timeline."""
+        from datetime import datetime, timedelta
+        from sqlalchemy import select
+        from .db import get_engine, AnomalyEventModel
+        from sqlalchemy.orm import Session
+        
+        now = datetime.now().astimezone()
+        cutoff = now - timedelta(minutes=window_minutes)
+        
+        with Session(get_engine()) as session:
+            query = select(AnomalyEventModel).where(
+                AnomalyEventModel.detected_at >= cutoff
+            ).order_by(AnomalyEventModel.detected_at)
+            
+            anomalies = session.execute(query).scalars().all()
+            
+            # Format for ECharts timeline
+            series = []
+            for severity in ['critical', 'warning', 'info']:
+                data = [
+                    [a.detected_at.isoformat(), a.z_score or 0]
+                    for a in anomalies if a.severity == severity
+                ]
+                series.append({
+                    "name": severity,
+                    "data": data
+                })
+            
+            return {"series": series}
+
+    @app.get("/charts/device-health")
+    async def chart_device_health() -> Dict[str, Any]:
+        """Current device health metrics for gauges."""
+        # In a real app, this would query the latest metrics from DB or cache
+        # For now, we'll return mock data or latest from SNMP monitor if available
+        # This requires the SNMP monitor to be running and storing data
+        
+        # TODO: Connect to actual DB metrics
+        return {
+            "cpu": [{"name": "Core-1", "value": 45}, {"name": "Edge-1", "value": 12}],
+            "memory": [{"name": "Core-1", "value": 60}, {"name": "Edge-1", "value": 30}],
+            "temp": [{"name": "Core-1", "value": 42}, {"name": "Edge-1", "value": 35}]
+        }
+
+    @app.get("/charts/optical-health")
+    async def chart_optical_health() -> Dict[str, Any]:
+        """Optical metrics for scatter plot."""
+        from sqlalchemy import select
+        from .db import get_engine, OpticalMetricsModel
+        from sqlalchemy.orm import Session
+        
+        # Get latest metrics for each interface
+        # Simplified query for demo
+        with Session(get_engine()) as session:
+            # This is a simplification. In production, use a window function or distinct on
+            query = select(OpticalMetricsModel).order_by(OpticalMetricsModel.ts.desc()).limit(100)
+            metrics = session.execute(query).scalars().all()
+            
+            data = []
+            for m in metrics:
+                if m.rx_power_dbm is not None and m.tx_power_dbm is not None:
+                    data.append({
+                        "name": f"{m.device_id}:{m.interface_name}",
+                        "value": [m.rx_power_dbm, m.tx_power_dbm, m.temperature_c or 0]
+                    })
+            
+            return {"data": data}
+
+
 
     @app.get("/api/devices")
     async def get_devices() -> Dict[str, Any]:

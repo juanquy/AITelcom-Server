@@ -214,6 +214,61 @@ class LlmLogModel(Base):
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
+class OpticalMetricsModel(Base):
+    """Store fiber optic health metrics (DDM/DOM data from SFPs/QSFPs)."""
+    __tablename__ = "optical_metrics"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(String(255), index=True)
+    interface_name: Mapped[str] = mapped_column(String(255), index=True)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    tx_power_dbm: Mapped[float | None] = mapped_column(Float, nullable=True)  # Transmit power
+    rx_power_dbm: Mapped[float | None] = mapped_column(Float, nullable=True)  # Receive power
+    temperature_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    voltage_v: Mapped[float | None] = mapped_column(Float, nullable=True)
+    bias_current_ma: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sfp_serial: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sfp_vendor: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+
+class AnomalyEventModel(Base):
+    """Store detected anomalies for AI analysis and operator feedback."""
+    __tablename__ = "anomaly_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    device_id: Mapped[str] = mapped_column(String(255), index=True)
+    metric_name: Mapped[str] = mapped_column(String(128), index=True)
+    anomaly_type: Mapped[str] = mapped_column(String(64))  # spike, drop, drift, pattern_break
+    severity: Mapped[str] = mapped_column(String(32))  # info, warning, critical
+    baseline_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    actual_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    z_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    confidence: Mapped[float] = mapped_column(Float)  # 0.0 - 1.0
+    root_cause: Mapped[str | None] = mapped_column(String(1024), nullable=True)  # AI-generated explanation
+    recommended_action: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    operator_feedback: Mapped[str | None] = mapped_column(String(32), nullable=True)  # correct, incorrect, false_positive
+    correlated_event_ids: Mapped[str | None] = mapped_column(String(512), nullable=True)  # JSON array of related event IDs
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)  # user_id
+
+
+class BaselineMetricsModel(Base):
+    """Store rolling baseline statistics for anomaly detection."""
+    __tablename__ = "baseline_metrics"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    device_id: Mapped[str] = mapped_column(String(255), index=True)
+    metric_name: Mapped[str] = mapped_column(String(128), index=True)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    window_days: Mapped[int] = mapped_column(Integer, default=7)  # Rolling window size
+    mean_value: Mapped[float] = mapped_column(Float)
+    std_dev: Mapped[float] = mapped_column(Float)
+    min_value: Mapped[float] = mapped_column(Float)
+    max_value: Mapped[float] = mapped_column(Float)
+    p5_value: Mapped[float | None] = mapped_column(Float, nullable=True)  # 5th percentile
+    p95_value: Mapped[float | None] = mapped_column(Float, nullable=True)  # 95th percentile
+    sample_count: Mapped[int] = mapped_column(Integer)
+
+
+
 
 _engine = None
 
@@ -276,6 +331,9 @@ def init_timescale() -> None:
             "chat_events",
             "routing_state",
             "flow_summary",
+            "optical_metrics",
+            "anomaly_events",
+            "baseline_metrics",
         ):
             ht(t)
         # Continuous aggregates (best-effort)
