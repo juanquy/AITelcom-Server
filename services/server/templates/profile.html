@@ -7,15 +7,21 @@
   <div class="glass-panel">
     <h2>Profile Settings</h2>
     <form method="post" action="/profile">
-      <div class="grid">
-        <label>Display Name</label>
-        <input name="display_name" value="{{ profile.display_name or '' }}" placeholder="Your Name" />
+      <div style="display: flex; flex-direction: column; gap: 16px;">
+        <div>
+          <label>Display Name</label>
+          <input name="display_name" value="{{ profile.display_name or '' }}" placeholder="Your Name" />
+        </div>
 
-        <label>Timezone</label>
-        <input name="timezone" value="{{ profile.timezone or '' }}" placeholder="e.g., UTC or America/New_York" />
+        <div>
+          <label>Timezone</label>
+          <input name="timezone" value="{{ profile.timezone or '' }}" placeholder="e.g., UTC or America/New_York" />
+        </div>
 
-        <label>Locale</label>
-        <input name="locale" value="{{ profile.locale or '' }}" placeholder="e.g., en_US" />
+        <div>
+          <label>Locale</label>
+          <input name="locale" value="{{ profile.locale or '' }}" placeholder="e.g., en_US" />
+        </div>
       </div>
       <button type="submit" style="margin-top: 20px;">Save Profile</button>
     </form>

@@ -18,7 +18,7 @@ from .vendors.calix import CalixTools, CalixCloudConfig, CalixCMSConfig, CalixSM
 
 
 class NetworkTools:
-    def __init__(self) -> None:
+    def __init__(self, settings=None) -> None:
         # In production, inject Nornir/NAPALM/pyATS sessions and inventory here
         self._cisco: Optional[CiscoTools] = None
         self._juniper: Optional[JuniperTools] = None
@@ -47,42 +47,75 @@ class NetworkTools:
                 username=nokia_cfg.username,
                 password=nokia_cfg.password,
             )
-        cambium_cfg = load_cambium_from_env()
-        if cambium_cfg.base_url and cambium_cfg.api_token:
+        
+        # Cambium: Check DB settings first, then env vars
+        cambium_base_url = None
+        cambium_api_token = None
+        if settings and hasattr(settings, 'cambium_base_url') and settings.cambium_base_url:
+            cambium_base_url = settings.cambium_base_url
+            cambium_api_token = settings.cambium_api_token
+        else:
+            cambium_cfg = load_cambium_from_env()
+            cambium_base_url = cambium_cfg.base_url
+            cambium_api_token = cambium_cfg.api_token
+        
+        if cambium_base_url and cambium_api_token:
             self._cambium = CambiumTools(
-                base_url=cambium_cfg.base_url,
-                api_token=cambium_cfg.api_token,
+                base_url=cambium_base_url,
+                api_token=cambium_api_token,
             )
         
-        # Initialize Calix tools if any platform is configured
-        calix_cloud_cfg = load_calix_cloud_from_env()
-        calix_cms_cfg = load_calix_cms_from_env()
-        calix_smx_cfg = load_calix_smx_from_env()
-        
+        # Initialize Calix tools: Check DB settings first, then env vars
         cloud_config = None
-        if calix_cloud_cfg.base_url and calix_cloud_cfg.client_id and calix_cloud_cfg.client_secret:
-            cloud_config = CalixCloudConfig(
-                base_url=calix_cloud_cfg.base_url,
-                client_id=calix_cloud_cfg.client_id,
-                client_secret=calix_cloud_cfg.client_secret,
-                org_id=calix_cloud_cfg.org_id,
-            )
-        
         cms_config = None
-        if calix_cms_cfg.base_url and calix_cms_cfg.username and calix_cms_cfg.password:
-            cms_config = CalixCMSConfig(
-                base_url=calix_cms_cfg.base_url,
-                username=calix_cms_cfg.username,
-                password=calix_cms_cfg.password,
-                snmp_community=calix_cms_cfg.snmp_community,
-            )
-        
         smx_config = None
-        if calix_smx_cfg.base_url and calix_smx_cfg.api_token:
-            smx_config = CalixSMxConfig(
-                base_url=calix_smx_cfg.base_url,
-                api_token=calix_smx_cfg.api_token,
-            )
+        
+        if settings and hasattr(settings, 'calix_platform') and settings.calix_platform:
+            # Load from DB settings
+            if settings.calix_platform == 'cloud' and settings.calix_cloud_client_id and settings.calix_cloud_client_secret and settings.calix_cloud_base_url:
+                cloud_config = CalixCloudConfig(
+                    base_url=settings.calix_cloud_base_url,
+                    client_id=settings.calix_cloud_client_id,
+                    client_secret=settings.calix_cloud_client_secret,
+                )
+            elif settings.calix_platform == 'cms' and settings.calix_cms_username and settings.calix_cms_password and settings.calix_cms_base_url:
+                cms_config = CalixCMSConfig(
+                    base_url=settings.calix_cms_base_url,
+                    username=settings.calix_cms_username,
+                    password=settings.calix_cms_password,
+                )
+            elif settings.calix_platform == 'smx' and settings.calix_smx_api_token and settings.calix_smx_base_url:
+                smx_config = CalixSMxConfig(
+                    base_url=settings.calix_smx_base_url,
+                    api_token=settings.calix_smx_api_token,
+                )
+        else:
+            # Fall back to environment variables
+            calix_cloud_cfg = load_calix_cloud_from_env()
+            calix_cms_cfg = load_calix_cms_from_env()
+            calix_smx_cfg = load_calix_smx_from_env()
+            
+            if calix_cloud_cfg.base_url and calix_cloud_cfg.client_id and calix_cloud_cfg.client_secret:
+                cloud_config = CalixCloudConfig(
+                    base_url=calix_cloud_cfg.base_url,
+                    client_id=calix_cloud_cfg.client_id,
+                    client_secret=calix_cloud_cfg.client_secret,
+                    org_id=calix_cloud_cfg.org_id,
+                )
+            
+            if calix_cms_cfg.base_url and calix_cms_cfg.username and calix_cms_cfg.password:
+                cms_config = CalixCMSConfig(
+                    base_url=calix_cms_cfg.base_url,
+                    username=calix_cms_cfg.username,
+                    password=calix_cms_cfg.password,
+                    snmp_community=calix_cms_cfg.snmp_community,
+                )
+            
+            if calix_smx_cfg.base_url and calix_smx_cfg.api_token:
+                smx_config = CalixSMxConfig(
+                    base_url=calix_smx_cfg.base_url,
+                    api_token=calix_smx_cfg.api_token,
+                )
         
         # Initialize CalixTools if at least one platform is configured
         if cloud_config or cms_config or smx_config:

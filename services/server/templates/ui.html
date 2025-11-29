@@ -2,75 +2,209 @@
 {% block title %}Settings – Telcom AI{% endblock %}
 
 {% block content %}
-<div style="max-width: 800px; margin: 0 auto;">
+<div style="max-width: 1400px; margin: 0 auto; padding: 0 1rem;">
   <h1 style="margin-bottom: 2rem; font-weight: 300;">System <span
       style="font-weight: 700; color: #818cf8;">Settings</span></h1>
 
   <form method="post" action="/ui/save">
-    <div class="glass-panel">
-      <h2>Logging</h2>
-      <div class="grid">
-        <label>Format</label>
-        <select name="log_format">
-          <option value="">(default)</option>
-          <option value="text" {% if settings.log_format=='text' %}selected{% endif %}>text</option>
-          <option value="json" {% if settings.log_format=='json' %}selected{% endif %}>json</option>
-        </select>
-        <label>Level</label>
-        <select name="log_level">
-          {% set lvl = settings.log_level or '' %}
-          <option value="">(default)</option>
-          <option value="DEBUG" {% if settings.log_level=='DEBUG' %}selected{% endif %}>DEBUG</option>
-          <option value="INFO" {% if settings.log_level=='INFO' %}selected{% endif %}>INFO</option>
-          <option value="WARNING" {% if settings.log_level=='WARNING' %}selected{% endif %}>WARNING</option>
-          <option value="ERROR" {% if settings.log_level=='ERROR' %}selected{% endif %}>ERROR</option>
-          <option value="CRITICAL" {% if settings.log_level=='CRITICAL' %}selected{% endif %}>CRITICAL</option>
-        </select>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+      <!-- Left Column -->
+      <div style="display: flex; flex-direction: column; gap: 20px;">
+        <div class="glass-panel">
+          <h2>Logging</h2>
+          <div class="grid">
+            <label>Format</label>
+            <select name="log_format">
+              <option value="">(default)</option>
+              <option value="text" {% if settings.log_format=='text' %}selected{% endif %}>text</option>
+              <option value="json" {% if settings.log_format=='json' %}selected{% endif %}>json</option>
+            </select>
+            <label>Level</label>
+            <select name="log_level">
+              {% set lvl = settings.log_level or '' %}
+              <option value="">(default)</option>
+              <option value="DEBUG" {% if settings.log_level=='DEBUG' %}selected{% endif %}>DEBUG</option>
+              <option value="INFO" {% if settings.log_level=='INFO' %}selected{% endif %}>INFO</option>
+              <option value="WARNING" {% if settings.log_level=='WARNING' %}selected{% endif %}>WARNING</option>
+              <option value="ERROR" {% if settings.log_level=='ERROR' %}selected{% endif %}>ERROR</option>
+              <option value="CRITICAL" {% if settings.log_level=='CRITICAL' %}selected{% endif %}>CRITICAL</option>
+            </select>
+          </div>
+          <small>Switch to JSON for centralized log ingestion; change level to adjust verbosity.</small>
+        </div>
+
+        <div class="glass-panel">
+          <h2>LLM</h2>
+          <div class="grid">
+            <label>Provider</label>
+            <select name="llm_provider">
+              {% set prov = settings.llm_provider or '' %}
+              {% set prov = prov or (None) %}
+              <option value="">(default)</option>
+              <option value="mock" {% if settings.llm_provider=='mock' %}selected{% endif %}>mock</option>
+              <option value="ollama" {% if settings.llm_provider=='ollama' %}selected{% endif %}>ollama</option>
+              <option value="vllm" {% if settings.llm_provider=='vllm' %}selected{% endif %}>vllm</option>
+            </select>
+            <label>Base URL</label>
+            <input type="text" name="llm_base_url" value="{{ settings.llm_base_url or '' }}"
+              placeholder="e.g., http://host:11434" />
+            <label>Model</label>
+            <input type="text" name="llm_model" value="{{ settings.llm_model or '' }}"
+              placeholder="e.g., llama3.1:latest" />
+            <label>Max tokens</label>
+            <input type="text" name="llm_max_tokens" value="{{ settings.llm_max_tokens or '' }}" />
+            <label>Temperature</label>
+            <input type="text" name="llm_temperature" value="{{ settings.llm_temperature or '' }}" />
+          </div>
+          <small>API keys should remain in environment variables. These settings can be edited here.</small>
+        </div>
+
+        <div class="glass-panel">
+          <h2>Speech Services</h2>
+          <div class="grid">
+            <label>STT Base URL</label>
+            <input type="text" name="stt_base_url" value="{{ settings.stt_base_url or '' }}"
+              placeholder="e.g., http://stt:8081" />
+            <label>TTS Base URL</label>
+            <input type="text" name="tts_base_url" value="{{ settings.tts_base_url or '' }}"
+              placeholder="e.g., http://tts:8082" />
+          </div>
+          <small>Optional speech services. Leave blank to disable.</small>
+        </div>
+
+        <div class="glass-panel">
+          <h2>Admin</h2>
+          <div class="grid">
+            <label for="admin_token">Admin UI Token</label>
+            <input type="password" id="admin_token" name="admin_token" placeholder="required to save" />
+          </div>
+          <small>Set ADMIN_UI_TOKEN env or save here. Required to submit changes.</small>
+        </div>
+
+        <div class="glass-panel">
+          <h2>Cambium Integration</h2>
+          <div class="grid">
+            <label for="cambium_api_token">API Token</label>
+            <input type="password" id="cambium_api_token" name="cambium_api_token"
+              value="{{ settings.cambium_api_token }}" />
+            <label for="cambium_base_url">Base URL</label>
+            <input type="text" id="cambium_base_url" name="cambium_base_url" value="{{ settings.cambium_base_url }}"
+              placeholder="https://your-cnmaestro.com" />
+          </div>
+          <small>Configure Cambium cnMaestro credentials. Credentials are stored securely in the database.</small>
+        </div>
       </div>
-      <small>Switch to JSON for centralized log ingestion; change level to adjust verbosity. Applies
-        immediately.</small>
+
+      <!-- Right Column -->
+      <div style="display: flex; flex-direction: column; gap: 20px;">
+        <div class="glass-panel">
+          <h2>Zabbix Integration</h2>
+          <div class="grid">
+            <label for="zabbix_url">Server URL</label>
+            <input type="text" id="zabbix_url" name="zabbix_url" value="{{ settings.zabbix_url }}"
+              placeholder="http://zabbix-server/zabbix" />
+            <label for="zabbix_api_token">API Token</label>
+            <input type="password" id="zabbix_api_token" name="zabbix_api_token" value="{{ settings.zabbix_api_token }}"
+              placeholder="Zabbix API Token" />
+            <label for="zabbix_token">Webhook Token</label>
+            <input type="text" id="zabbix_token" name="zabbix_token" value="{{ settings.zabbix_token }}"
+              placeholder="Incoming Webhook Token" />
+            <label>Device ID field</label>
+            <input type="text" name="z_device_id" value="{{ settings.zabbix_mapping.device_id }}" />
+            <label>Problem field</label>
+            <input type="text" name="z_problem" value="{{ settings.zabbix_mapping.problem }}" />
+            <label>Severity field</label>
+            <input type="text" name="z_severity" value="{{ settings.zabbix_mapping.severity }}" />
+            <label>Status field</label>
+            <input type="text" name="z_status" value="{{ settings.zabbix_mapping.status }}" />
+            <label>Timestamp ISO field</label>
+            <input type="text" name="z_ts" value="{{ settings.zabbix_mapping.ts }}" />
+            <label>Date field</label>
+            <input type="text" name="z_date" value="{{ settings.zabbix_mapping.date }}" />
+            <label>Time field</label>
+            <input type="text" name="z_time" value="{{ settings.zabbix_mapping.time }}" />
+          </div>
+          <small>Configure Zabbix media type to POST to /webhooks/zabbix with header X-Zabbix-Token.</small>
+        </div>
+
+        <div class="glass-panel">
+          <h2>Sandvine Metrics</h2>
+          <div class="grid">
+            <label for="sandvine_token">Ingest Token</label>
+            <input type="text" id="sandvine_token" name="sandvine_token" value="{{ settings.sandvine_token }}" />
+            <label>Device ID field</label>
+            <input type="text" name="s_device_id" value="{{ settings.sandvine_mapping.device_id }}" />
+            <label>Timestamp field</label>
+            <input type="text" name="s_ts" value="{{ settings.sandvine_mapping.ts }}" />
+            <label>Traffic bps field</label>
+            <input type="text" name="s_traffic" value="{{ settings.sandvine_mapping.traffic_bps }}" />
+            <label>Latency ms field</label>
+            <input type="text" name="s_latency" value="{{ settings.sandvine_mapping.latency_ms }}" />
+            <label>Packet loss % field</label>
+            <input type="text" name="s_loss" value="{{ settings.sandvine_mapping.packet_loss }}" />
+          </div>
+          <small>POST raw arrays to /ingest/sandvine; fields will be mapped to internal schema.</small>
+        </div>
+
+        <div class="glass-panel">
+          <h2>Calix Integration</h2>
+          <div class="grid">
+            <label for="calix_platform">Platform Type</label>
+            <select id="calix_platform" name="calix_platform" onchange="toggleCalixFields(this.value)">
+              <option value="">None</option>
+              <option value="cloud" {% if settings.calix_platform=='cloud' %}selected{% endif %}>Calix Cloud</option>
+              <option value="cms" {% if settings.calix_platform=='cms' %}selected{% endif %}>Calix CMS</option>
+              <option value="smx" {% if settings.calix_platform=='smx' %}selected{% endif %}>Calix SMx</option>
+            </select>
+
+            <!-- Cloud fields -->
+            <div id="calix_cloud_fields" style="display:none; grid-column: 1 / span 2;">
+              <div class="grid">
+                <label for="calix_cloud_client_id">Client ID</label>
+                <input type="text" id="calix_cloud_client_id" name="calix_cloud_client_id"
+                  value="{{ settings.calix_cloud_client_id }}" />
+                <label for="calix_cloud_client_secret">Client Secret</label>
+                <input type="password" id="calix_cloud_client_secret" name="calix_cloud_client_secret"
+                  value="{{ settings.calix_cloud_client_secret }}" />
+                <label for="calix_cloud_base_url">Base URL</label>
+                <input type="text" id="calix_cloud_base_url" name="calix_cloud_base_url"
+                  value="{{ settings.calix_cloud_base_url }}" placeholder="https://cloud.calix.com" />
+              </div>
+            </div>
+
+            <!-- CMS fields -->
+            <div id="calix_cms_fields" style="display:none; grid-column: 1 / span 2;">
+              <div class="grid">
+                <label for="calix_cms_username">Username</label>
+                <input type="text" id="calix_cms_username" name="calix_cms_username"
+                  value="{{ settings.calix_cms_username }}" />
+                <label for="calix_cms_password">Password</label>
+                <input type="password" id="calix_cms_password" name="calix_cms_password"
+                  value="{{ settings.calix_cms_password }}" />
+                <label for="calix_cms_base_url">Base URL</label>
+                <input type="text" id="calix_cms_base_url" name="calix_cms_base_url"
+                  value="{{ settings.calix_cms_base_url }}" placeholder="https://your-cms-server.com" />
+              </div>
+            </div>
+
+            <!-- SMx fields -->
+            <div id="calix_smx_fields" style="display:none; grid-column: 1 / span 2;">
+              <div class="grid">
+                <label for="calix_smx_api_token">API Token</label>
+                <input type="password" id="calix_smx_api_token" name="calix_smx_api_token"
+                  value="{{ settings.calix_smx_api_token }}" />
+                <label for="calix_smx_base_url">Base URL</label>
+                <input type="text" id="calix_smx_base_url" name="calix_smx_base_url"
+                  value="{{ settings.calix_smx_base_url }}" placeholder="https://your-smx-server.com" />
+              </div>
+            </div>
+          </div>
+          <small>Configure Calix platform credentials. Credentials are stored securely in the database.</small>
+        </div>
+      </div>
     </div>
 
-    <div class="glass-panel">
-      <h2>LLM</h2>
-      <div class="grid">
-        <label>Provider</label>
-        <select name="llm_provider">
-          {% set prov = settings.llm_provider or '' %}
-          {% set prov = prov or (None) %}
-          <option value="">(default)</option>
-          <option value="mock" {% if settings.llm_provider=='mock' %}selected{% endif %}>mock</option>
-          <option value="ollama" {% if settings.llm_provider=='ollama' %}selected{% endif %}>ollama</option>
-          <option value="vllm" {% if settings.llm_provider=='vllm' %}selected{% endif %}>vllm</option>
-        </select>
-        <label>Base URL</label>
-        <input type="text" name="llm_base_url" value="{{ settings.llm_base_url or '' }}"
-          placeholder="e.g., http://host:11434 or http://vllm:8000" />
-        <label>Model</label>
-        <input type="text" name="llm_model" value="{{ settings.llm_model or '' }}"
-          placeholder="e.g., llama3.1:latest" />
-        <label>Max tokens</label>
-        <input type="text" name="llm_max_tokens" value="{{ settings.llm_max_tokens or '' }}" />
-        <label>Temperature</label>
-        <input type="text" name="llm_temperature" value="{{ settings.llm_temperature or '' }}" />
-      </div>
-      <small>Secrets like API keys should remain in environment variables (e.g., LLM_API_KEY). These non-secret knobs
-        can be edited here; restarts not required.</small>
-    </div>
-
-    <div class="glass-panel">
-      <h2>Speech Services</h2>
-      <div class="grid">
-        <label>STT Base URL</label>
-        <input type="text" name="stt_base_url" value="{{ settings.stt_base_url or '' }}"
-          placeholder="e.g., http://stt:8081" />
-        <label>TTS Base URL</label>
-        <input type="text" name="tts_base_url" value="{{ settings.tts_base_url or '' }}"
-          placeholder="e.g., http://tts:8082" />
-      </div>
-      <small>Optional speech services. Leave blank to disable.</small>
-    </div>
-
+    <!-- Full-width sections -->
     <div class="glass-panel">
       <h2>Runtime Config (read-only)</h2>
       <pre
@@ -85,108 +219,63 @@
       </div>
     </div>
 
-    <div class="glass-panel">
-      <h2>Admin</h2>
-      <div class="grid">
-        <label for="admin_token">Admin UI Token</label>
-        <input type="password" id="admin_token" name="admin_token" placeholder="required to save" />
-      </div>
-      <small>Set ADMIN_UI_TOKEN env or save here. Required to submit changes.</small>
-    </div>
-
-    <div class="glass-panel">
-      <h2>Zabbix Integration</h2>
-      <div class="grid">
-        <label for="zabbix_url">Server URL</label>
-        <input type="text" id="zabbix_url" name="zabbix_url" value="{{ settings.zabbix_url }}"
-          placeholder="http://zabbix-server/zabbix" />
-        <label for="zabbix_api_token">API Token</label>
-        <input type="password" id="zabbix_api_token" name="zabbix_api_token" value="{{ settings.zabbix_api_token }}"
-          placeholder="Zabbix API Token" />
-
-        <label for="zabbix_token">Webhook Token</label>
-        <input type="text" id="zabbix_token" name="zabbix_token" value="{{ settings.zabbix_token }}"
-          placeholder="Incoming Webhook Token" />
-
-        <label>Device ID field</label>
-        <input type="text" name="z_device_id" value="{{ settings.zabbix_mapping.device_id }}" />
-        <label>Problem field</label>
-        <input type="text" name="z_problem" value="{{ settings.zabbix_mapping.problem }}" />
-        <label>Severity field</label>
-        <input type="text" name="z_severity" value="{{ settings.zabbix_mapping.severity }}" />
-        <label>Status field</label>
-        <input type="text" name="z_status" value="{{ settings.zabbix_mapping.status }}" />
-        <label>Timestamp ISO field</label>
-        <input type="text" name="z_ts" value="{{ settings.zabbix_mapping.ts }}" />
-        <label>Date field</label>
-        <input type="text" name="z_date" value="{{ settings.zabbix_mapping.date }}" />
-        <label>Time field</label>
-        <input type="text" name="z_time" value="{{ settings.zabbix_mapping.time }}" />
-      </div>
-      <small>Configure Zabbix media type to POST to /webhooks/zabbix with header X-Zabbix-Token. Fields above will be
-        used to parse payload.</small>
-    </div>
-
-    <div class="glass-panel">
-      <h2>Sandvine Metrics</h2>
-      <div class="grid">
-        <label for="sandvine_token">Ingest Token</label>
-        <input type="text" id="sandvine_token" name="sandvine_token" value="{{ settings.sandvine_token }}" />
-
-        <label>Device ID field</label>
-        <input type="text" name="s_device_id" value="{{ settings.sandvine_mapping.device_id }}" />
-        <label>Timestamp field</label>
-        <input type="text" name="s_ts" value="{{ settings.sandvine_mapping.ts }}" />
-        <label>Traffic bps field</label>
-        <input type="text" name="s_traffic" value="{{ settings.sandvine_mapping.traffic_bps }}" />
-        <label>Latency ms field</label>
-        <input type="text" name="s_latency" value="{{ settings.sandvine_mapping.latency_ms }}" />
-        <label>Packet loss % field</label>
-        <input type="text" name="s_loss" value="{{ settings.sandvine_mapping.packet_loss }}" />
-      </div>
-      <small>POST raw arrays to /ingest/sandvine; these field names will be mapped to the internal schema.</small>
-    </div>
-
     <div class="actions">
       <button type="submit">Save Changes</button>
     </div>
   </form>
 
+  <script>
+    // Toggle Calix platform-specific fields
+    function toggleCalixFields(platform) {
+      document.getElementById('calix_cloud_fields').style.display = platform === 'cloud' ? 'block' : 'none';
+      document.getElementById('calix_cms_fields').style.display = platform === 'cms' ? 'block' : 'none';
+      document.getElementById('calix_smx_fields').style.display = platform === 'smx' ? 'block' : 'none';
+    }
+    // Initialize on page load
+    document.addEventListener('DOMContentLoaded', () => {
+      const platform = document.getElementById('calix_platform').value;
+      if (platform) toggleCalixFields(platform);
+    });
+  </script>
+
   <p style="margin-top: 2rem; color: #94a3b8; font-size: 0.9rem;"><small>Tip: Use /events/zabbix and /metrics/sandvine
       to verify recent data. Use /correlate to generate incidents.</small></p>
 
-  <div class="glass-panel">
-    <h2>Test Mapping – Zabbix</h2>
-    <form method="post" action="/ui/test/zabbix">
-      <div class="grid">
-        <label for="admin_token">Admin UI Token</label>
-        <input type="password" id="admin_token" name="admin_token" placeholder="required to run" />
-        <label for="payload">Payload (JSON)</label>
-        <textarea name="payload" id="payload" rows="8" style="grid-column: 1 / span 2; width:100%;"></textarea>
-      </div>
-      <div class="actions"><button type="submit" class="secondary">Parse</button></div>
-    </form>
-    {% if zabbix_preview %}
-    <pre
-      style="white-space: pre-wrap; font-size: 0.85rem; color: #94a3b8; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; margin-top: 16px;">{{ zabbix_preview | tojson(indent=2) }}</pre>
-    {% endif %}
-  </div>
+  <!-- Test Mapping Sections in 2 columns -->
+  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+    <div class="glass-panel">
+      <h2>Test Mapping – Zabbix</h2>
+      <form method="post" action="/ui/test/zabbix">
+        <div class="grid">
+          <label for="admin_token">Admin UI Token</label>
+          <input type="password" id="admin_token" name="admin_token" placeholder="required to run" />
+          <label for="payload">Payload (JSON)</label>
+          <textarea name="payload" id="payload" rows="8" style="grid-column: 1 / span 2; width:100%;"></textarea>
+        </div>
+        <div class="actions"><button type="submit" class="secondary">Parse</button></div>
+      </form>
+      {% if zabbix_preview %}
+      <pre
+        style="white-space: pre-wrap; font-size: 0.85rem; color: #94a3b8; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; margin-top: 16px;">{{ zabbix_preview | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
 
-  <div class="glass-panel">
-    <h2>Test Mapping – Sandvine</h2>
-    <form method="post" action="/ui/test/sandvine">
-      <div class="grid">
-        <label for="admin_token2">Admin UI Token</label>
-        <input type="password" id="admin_token2" name="admin_token" placeholder="required to run" />
-        <label for="payload2">Payload (JSON Array)</label>
-        <textarea name="payload" id="payload2" rows="8" style="grid-column: 1 / span 2; width:100%;"></textarea>
-      </div>
-      <div class="actions"><button type="submit" class="secondary">Parse</button></div>
-    </form>
-    {% if sandvine_preview %}
-    <pre
-      style="white-space: pre-wrap; font-size: 0.85rem; color: #94a3b8; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; margin-top: 16px;">{{ sandvine_preview | tojson(indent=2) }}</pre>
-    {% endif %}
+    <div class="glass-panel">
+      <h2>Test Mapping – Sandvine</h2>
+      <form method="post" action="/ui/test/sandvine">
+        <div class="grid">
+          <label for="admin_token2">Admin UI Token</label>
+          <input type="password" id="admin_token2" name="admin_token" placeholder="required to run" />
+          <label for="payload2">Payload (JSON Array)</label>
+          <textarea name="payload" id="payload2" rows="8" style="grid-column: 1 / span 2; width:100%;"></textarea>
+        </div>
+        <div class="actions"><button type="submit" class="secondary">Parse</button></div>
+      </form>
+      {% if sandvine_preview %}
+      <pre
+        style="white-space: pre-wrap; font-size: 0.85rem; color: #94a3b8; background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; margin-top: 16px;">{{ sandvine_preview | tojson(indent=2) }}</pre>
+      {% endif %}
+    </div>
   </div>
 
   <div class="glass-panel">

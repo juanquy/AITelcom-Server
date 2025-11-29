@@ -25,8 +25,8 @@ from pysnmp.hlapi.asyncio import (
     ObjectType,
     SnmpEngine,
     UdpTransportTarget,
-    getCmd,
-    bulkCmd,
+    get_cmd,
+    bulk_cmd,
 )
 
 logger = logging.getLogger(__name__)
@@ -259,7 +259,7 @@ class SNMPMonitor:
             # Note: This is a simplified bulk fetch. Real implementation might need proper table walking.
             # Here we assume we can walk the table OID
             
-            errorIndication, errorStatus, errorIndex, varBinds = await bulkCmd(
+            errorIndication, errorStatus, errorIndex, varBinds = await bulk_cmd(
                 self.engine,
                 CommunityData(device.community, mpModel=0 if device.version == "1" else 1),
                 UdpTransportTarget((device.hostname, device.port), timeout=5.0, retries=1),
@@ -299,7 +299,7 @@ class SNMPMonitor:
     async def _snmp_get(self, device: DeviceConfig, oid: str) -> Any:
         """Perform SNMP GET request."""
         try:
-            errorIndication, errorStatus, errorIndex, varBinds = await getCmd(
+            errorIndication, errorStatus, errorIndex, varBinds = await get_cmd(
                 self.engine,
                 CommunityData(device.community, mpModel=0 if device.version == "1" else 1),
                 UdpTransportTarget((device.hostname, device.port), timeout=5.0, retries=1),

@@ -214,11 +214,11 @@
 <!-- Tab 3: Historical & Maps -->
 <div class="tab-content" data-tab-content="historical">
   <div class="console-grid">
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel">
       <h3>Availability Heatmap (per site, last 24h)</h3>
       <div id="c_heat" style="height:100%; width:100%;"></div>
     </div>
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel">
       <h3>Site Map</h3>
       <div id="c_map" style="height:100%; width:100%;"></div>
     </div>
@@ -247,7 +247,7 @@
           <button id="z_test" onclick="testZabbixData()" class="secondary">Test Data</button>
         </div>
       </div>
-      <div id="c_zabbix" style="min-height:300px; width:100%;"></div>
+      <div id="c_zabbix" style="min-height:500px; width:100%;"></div>
     </div>
   </div>
 </div>
@@ -285,7 +285,7 @@
 <!-- Tab 5: Settings -->
 <div class="tab-content" data-tab-content="settings">
   <div class="console-grid">
-    <div class="panel">
+    <div class="panel" style="grid-row: span 3;">
       <h3>Session & Preferences</h3>
       <div style="font-size:0.9rem; color:#cbd5e1; line-height:1.6;">
         <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
@@ -305,8 +305,13 @@
         <label><input type="checkbox" id="p_nflow" /> Notify Flow</label>
         <small>Alerts show toasts and browser notifications on health changes.</small>
         <hr style="border-color: rgba(255,255,255,0.1);" />
-        <div><strong>Input device (Mic):</strong> <select id="mic_dev" style="margin-top:4px;"></select></div>
-        <div><strong>Output device (Speaker):</strong> <select id="spk_dev" style="margin-top:4px;"></select>
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <strong>Audio Devices</strong>
+          <button id="refresh_dev" class="secondary" style="padding:2px 8px; font-size:0.75rem;">Refresh /
+            Perms</button>
+        </div>
+        <div><strong>Input (Mic):</strong> <select id="mic_dev" style="margin-top:4px; width:100%;"></select></div>
+        <div><strong>Output (Speaker):</strong> <select id="spk_dev" style="margin-top:4px; width:100%;"></select>
           <small>(requires Chrome over HTTPS)</small>
         </div>
         <div style="margin-top:12px; display:flex; gap:8px;">
@@ -422,6 +427,16 @@
     tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
     contents.forEach(c => c.classList.toggle('active', c.dataset.tabContent === tab));
     localStorage.setItem('activeConsoleTab', tab);
+
+    // Resize all charts after tab switch (fixes rendering in hidden tabs)
+    setTimeout(() => {
+      if (typeof echarts !== 'undefined') {
+        document.querySelectorAll('[_echarts_instance_]').forEach(el => {
+          const chart = echarts.getInstanceByDom(el);
+          if (chart) chart.resize();
+        });
+      }
+    }, 100);
   }
   // On load, restore saved tab or default to monitoring
   document.addEventListener('DOMContentLoaded', () => {
@@ -867,26 +882,49 @@
       el.onchange = e => savePref(key, e.target.checked);
     }
     // Enumerate devices
-    async function refreshDevices() {
+    // Enumerate devices
+    async function refreshDevices(requestPerms = false) {
       try {
+        if (requestPerms) {
+          try {
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            stream.getTracks().forEach(t => t.stop()); // Close immediately, just needed perm
+          } catch (e) {
+            console.error("Permission denied or error:", e);
+            alert("Could not get audio permission: " + e.message);
+            return;
+          }
+        }
         const devices = await navigator.mediaDevices.enumerateDevices();
         const micSel = qs('mic_dev'); const spkSel = qs('spk_dev');
         micSel.innerHTML = ''; spkSel.innerHTML = '';
         const micPref = localStorage.getItem('pref_mic_id') || '';
         const spkPref = localStorage.getItem('pref_speaker_id') || '';
+
+        let micCount = 0;
         devices.filter(d => d.kind === 'audioinput').forEach(d => {
-          const opt = document.createElement('option'); opt.value = d.deviceId; opt.textContent = d.label || ('mic ' + (micSel.length + 1)); micSel.appendChild(opt);
+          const opt = document.createElement('option');
+          opt.value = d.deviceId;
+          opt.textContent = d.label || ('Mic ' + (++micCount));
+          micSel.appendChild(opt);
         });
+
+        let spkCount = 0;
         devices.filter(d => d.kind === 'audiooutput').forEach(d => {
-          const opt = document.createElement('option'); opt.value = d.deviceId; opt.textContent = d.label || ('spk ' + (spkSel.length + 1)); spkSel.appendChild(opt);
+          const opt = document.createElement('option');
+          opt.value = d.deviceId;
+          opt.textContent = d.label || ('Speaker ' + (++spkCount));
+          spkSel.appendChild(opt);
         });
+
         if (micPref) micSel.value = micPref;
         if (spkPref) spkSel.value = spkPref;
         micSel.onchange = e => localStorage.setItem('pref_mic_id', e.target.value);
         spkSel.onchange = e => localStorage.setItem('pref_speaker_id', e.target.value);
-      } catch (e) { /* may require permission */ }
+      } catch (e) { console.error("Error enumerating devices:", e); }
     }
-    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) refreshDevices();
+    qs('refresh_dev').onclick = () => refreshDevices(true);
+    if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) refreshDevices(false);
     // Test TTS button
     const tbtn = document.getElementById('tts_test');
     tbtn.onclick = async (e) => {
@@ -953,7 +991,10 @@
       }
 
       if (!j.calix.configured && !j.cambium.configured) {
-        html = '<div style="color:#94a3b8; font-size:0.85rem;">No vendor devices configured.<br/>See <a href="https://github.com/your-org/telcom-ai-server/blob/main/docs/calix-integration.md" target="_blank" style="color:#6366f1;">Calix integration docs</a> for setup.</div>';
+        html = `<div style="color:#94a3b8; font-size:0.85rem; line-height:1.6;">
+          <div style="margin-bottom:8px;"><strong>No vendor devices configured.</strong></div>
+          <div>Configure Calix and Cambium integrations in <a href="/ui" style="color:#6366f1; text-decoration:underline;">Settings</a> (scroll to vendor integration sections).</div>
+        </div>`;
       }
 
       el.innerHTML = html;
@@ -1336,8 +1377,14 @@
       }
 
       const series = {};
+      const itemNames = {};
       (j.history || []).forEach(pt => {
-        if (!series[pt.itemid]) series[pt.itemid] = [];
+        if (!series[pt.itemid]) {
+          series[pt.itemid] = [];
+          // Try to get item name from zabbixItems array
+          const item = zabbixItems.find(i => i.itemid === pt.itemid);
+          itemNames[pt.itemid] = item ? item.label : `Item ${pt.itemid}`;
+        }
         series[pt.itemid].push([parseInt(pt.clock) * 1000, parseFloat(pt.value)]);
       });
 
@@ -1345,25 +1392,118 @@
         alert('No data found for these items');
       }
 
-      const seriesList = Object.keys(series).map(k => ({
-        name: `Item ${k}`,
+      // Color palette - vibrant colors for better visibility
+      const colors = ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de', '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc'];
+
+      const seriesList = Object.keys(series).map((k, idx) => ({
+        name: itemNames[k],
         type: 'line',
         data: series[k].sort((a, b) => a[0] - b[0]),
-        showSymbol: true,
-        symbolSize: 8,
-        lineStyle: { width: 3 }
+        smooth: true,
+        showSymbol: false,
+        symbolSize: 6,
+        lineStyle: {
+          width: 2.5,
+          color: colors[idx % colors.length]
+        },
+        areaStyle: {
+          color: {
+            type: 'linear',
+            x: 0, y: 0, x2: 0, y2: 1,
+            colorStops: [
+              { offset: 0, color: colors[idx % colors.length] + '40' },
+              { offset: 1, color: colors[idx % colors.length] + '05' }
+            ]
+          }
+        },
+        emphasis: {
+          focus: 'series',
+          lineStyle: { width: 3.5 }
+        }
       }));
 
       const option = {
-        backgroundColor: 'rgba(0, 0, 0, 0.3)',
-        tooltip: { trigger: 'axis' },
-        xAxis: { type: 'time', splitLine: { show: false } },
-        yAxis: { type: 'value', splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } } },
-        grid: { top: 30, bottom: 30, left: 40, right: 20 },
+        backgroundColor: 'transparent',
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: {
+            type: 'cross',
+            label: { backgroundColor: '#6a7985' }
+          },
+          backgroundColor: 'rgba(0, 0, 0, 0.8)',
+          borderColor: '#333',
+          borderWidth: 1,
+          textStyle: { color: '#fff' },
+          formatter: (params) => {
+            if (!params || !params.length) return '';
+            const time = new Date(params[0].value[0]);
+            const fmt = dtf();
+            let html = `<div style="font-weight:bold; margin-bottom:4px;">${fmt.format(time)}</div>`;
+            params.forEach(p => {
+              html += `<div style="margin:2px 0;">
+                <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${p.color}; margin-right:6px;"></span>
+                ${p.seriesName}: <strong>${p.value[1].toFixed(2)}</strong>
+              </div>`;
+            });
+            return html;
+          }
+        },
+        legend: {
+          data: seriesList.map(s => s.name),
+          textStyle: { color: '#ccc' },
+          top: 10,
+          type: 'scroll'
+        },
+        grid: {
+          top: 60,
+          bottom: 80,
+          left: 60,
+          right: 40,
+          containLabel: true
+        },
+        xAxis: {
+          type: 'time',
+          boundaryGap: false,
+          axisLine: { lineStyle: { color: '#555' } },
+          axisLabel: {
+            color: '#999',
+            formatter: (val) => dtf().format(new Date(val))
+          },
+          splitLine: { show: false }
+        },
+        yAxis: {
+          type: 'value',
+          axisLine: { lineStyle: { color: '#555' } },
+          axisLabel: { color: '#999' },
+          splitLine: {
+            lineStyle: {
+              color: 'rgba(255,255,255,0.08)',
+              type: 'dashed'
+            }
+          }
+        },
+        dataZoom: [
+          {
+            type: 'inside',
+            start: 0,
+            end: 100
+          },
+          {
+            type: 'slider',
+            start: 0,
+            end: 100,
+            height: 20,
+            bottom: 10,
+            borderColor: '#555',
+            fillerColor: 'rgba(84, 112, 198, 0.2)',
+            handleStyle: { color: '#5470c6' },
+            textStyle: { color: '#999' }
+          }
+        ],
         series: seriesList
       };
 
-      chart.setOption(option);
+      chart.setOption(option, true);
     } catch (e) { console.error(e); alert('Error loading Zabbix data: ' + e.message); }
   };
 </script>

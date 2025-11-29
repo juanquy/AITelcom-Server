@@ -165,7 +165,7 @@ def create_app() -> FastAPI:
     settings = load_settings()
     llm_cfg = build_llm_config_from_settings(settings)
     llm = LLMClient(llm_cfg)
-    net_tools = NetworkTools()
+    net_tools = NetworkTools(settings)
     rag_tools = RAGTools()
     _apply_logging(settings)
 
@@ -1257,6 +1257,19 @@ def create_app() -> FastAPI:
         s_traffic: str = Form("traffic_bps"),
         s_latency: str = Form("latency_ms"),
         s_loss: str = Form("packet_loss"),
+        # Calix configuration
+        calix_platform: str = Form(""),
+        calix_cloud_client_id: str = Form(""),
+        calix_cloud_client_secret: str = Form(""),
+        calix_cloud_base_url: str = Form(""),
+        calix_cms_username: str = Form(""),
+        calix_cms_password: str = Form(""),
+        calix_cms_base_url: str = Form(""),
+        calix_smx_api_token: str = Form(""),
+        calix_smx_base_url: str = Form(""),
+        # Cambium configuration
+        cambium_api_token: str = Form(""),
+        cambium_base_url: str = Form(""),
     ) -> RedirectResponse:
         # Verify admin session or admin token for backward compatibility
         if not is_admin(request):
@@ -1293,6 +1306,19 @@ def create_app() -> FastAPI:
         settings.sandvine_mapping.traffic_bps = s_traffic
         settings.sandvine_mapping.latency_ms = s_latency
         settings.sandvine_mapping.packet_loss = s_loss
+        # Calix configuration
+        settings.calix_platform = calix_platform or None
+        settings.calix_cloud_client_id = calix_cloud_client_id or None
+        settings.calix_cloud_client_secret = calix_cloud_client_secret or None
+        settings.calix_cloud_base_url = calix_cloud_base_url or None
+        settings.calix_cms_username = calix_cms_username or None
+        settings.calix_cms_password = calix_cms_password or None
+        settings.calix_cms_base_url = calix_cms_base_url or None
+        settings.calix_smx_api_token = calix_smx_api_token or None
+        settings.calix_smx_base_url = calix_smx_base_url or None
+        # Cambium configuration
+        settings.cambium_api_token = cambium_api_token or None
+        settings.cambium_base_url = cambium_base_url or None
         save_settings(settings)
         # Reconfigure LLM client live (safe: config-only)
         try:
@@ -2336,7 +2362,7 @@ def create_app() -> FastAPI:
     async def devices_page(request: Request):
         from fastapi.templating import Jinja2Templates
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
-        return templates.TemplateResponse("devices.html", {"request": request})
+        return templates.TemplateResponse("devices.html", {"request": request, "is_admin": is_admin(request)})
 
     @app.get("/api/vendor-devices")
     async def get_vendor_devices() -> Dict[str, Any]:
