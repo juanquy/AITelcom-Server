@@ -2338,6 +2338,54 @@ def create_app() -> FastAPI:
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
         return templates.TemplateResponse("devices.html", {"request": request})
 
+    @app.get("/api/vendor-devices")
+    async def get_vendor_devices() -> Dict[str, Any]:
+        """Get status of vendor-specific devices (Calix, Cambium)."""
+        result = {
+            "calix": {"configured": False, "platforms": []},
+            "cambium": {"configured": False, "count": 0}
+        }
+        
+        # Check Calix platforms
+        from .config import load_calix_cloud_from_env, load_calix_cms_from_env, load_calix_smx_from_env
+        
+        cloud_cfg = load_calix_cloud_from_env()
+        if cloud_cfg.base_url and cloud_cfg.client_id and cloud_cfg.client_secret:
+            result["calix"]["configured"] = True
+            result["calix"]["platforms"].append({
+                "name": "Calix Cloud",
+                "type": "cloud",
+                "url": cloud_cfg.base_url
+            })
+        
+        cms_cfg = load_calix_cms_from_env()
+        if cms_cfg.base_url and cms_cfg.username and cms_cfg.password:
+            result["calix"]["configured"] = True
+            result["calix"]["platforms"].append({
+                "name": "Calix CMS",
+                "type": "cms",
+                "url": cms_cfg.base_url
+            })
+        
+        smx_cfg = load_calix_smx_from_env()
+        if smx_cfg.base_url and smx_cfg.api_token:
+            result["calix"]["configured"] = True
+            result["calix"]["platforms"].append({
+                "name": "Calix SMx",
+                "type": "smx",
+                "url": smx_cfg.base_url
+            })
+        
+        # Check Cambium
+        from .config import load_cambium_from_env
+        cambium_cfg = load_cambium_from_env()
+        if cambium_cfg.base_url and cambium_cfg.api_token:
+            result["cambium"]["configured"] = True
+            result["cambium"]["url"] = cambium_cfg.base_url
+        
+        return result
+
+
 
     return app
 

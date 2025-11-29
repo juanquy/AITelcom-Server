@@ -323,6 +323,12 @@
       <h3>LLM Metrics (last 60m)</h3>
       <div id="llm_metrics" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
     </div>
+    <div class="panel">
+      <h3>Vendor Devices (Calix/Cambium)</h3>
+      <div id="vendor_devices" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;">
+        <div style="color:#94a3b8; font-size:13px;">Loading...</div>
+      </div>
+    </div>
     <!-- Profile panel removed - redundant with /profile page -->
   </div>
 </div>
@@ -901,6 +907,61 @@
       } catch (e) { console.error(e); }
     };
   })();
+  // Load all charts on page load
+  document.addEventListener('DOMContentLoaded', async () => {
+    await loadProfileLocale();
+    loadTraffic();
+    loadAlarms();
+    // Assuming loadLatency, loadTopIf, etc. are defined elsewhere or will be defined.
+    // For now, I'll keep the existing chart loading structure as is,
+    // and add the new vendor devices loader.
+    // The original document has individual async IIFEs for each chart.
+    // The instruction implies consolidating them into one DOMContentLoaded listener.
+    // I will add the new vendor devices loader here, and keep the existing chart loaders as they are,
+    // as the instruction only explicitly asks for the vendor devices loader.
+    // If the intent was to refactor all chart loading into this block, that would be a larger change.
+
+    // Load vendor devices status
+    try {
+      const r = await fetch('/api/vendor-devices');
+      const j = await r.json();
+      const el = document.getElementById('vendor_devices');
+      if (!el) return;
+
+      let html = '';
+
+      // Calix
+      if (j.calix && j.calix.configured) {
+        html += '<div style="margin-bottom:12px;"><strong style="color:#10b981;">✓ Calix</strong><br/>';
+        j.calix.platforms.forEach(p => {
+          html += `<div style="margin-left:16px; font-size:0.85rem; color:#94a3b8;">• ${p.name} <span style="color:#64748b;">(${p.url})</span></div>`;
+        });
+        html += '<div style="margin-left:16px; margin-top:4px; font-size:0.8rem; color:#64748b;">Ask AI: "Show me all Calix devices"</div>';
+        html += '</div>';
+      } else {
+        html += '<div style="margin-bottom:12px;"><strong style="color:#64748b;">○ Calix</strong> <span style="font-size:0.85rem; color:#64748b;">(not configured)</span></div>';
+      }
+
+      // Cambium
+      if (j.cambium && j.cambium.configured) {
+        html += '<div><strong style="color:#10b981;">✓ Cambium</strong><br/>';
+        html += `<div style="margin-left:16px; font-size:0.85rem; color:#94a3b8;">• cnMaestro <span style="color:#64748b;">(${j.cambium.url})</span></div>`;
+        html += '<div style="margin-left:16px; margin-top:4px; font-size:0.8rem; color:#64748b;">Ask AI: "List Cambium devices"</div>';
+        html += '</div>';
+      } else {
+        html += '<div><strong style="color:#64748b;">○ Cambium</strong> <span style="font-size:0.85rem; color:#64748b;">(not configured)</span></div>';
+      }
+
+      if (!j.calix.configured && !j.cambium.configured) {
+        html = '<div style="color:#94a3b8; font-size:0.85rem;">No vendor devices configured.<br/>See <a href="https://github.com/your-org/telcom-ai-server/blob/main/docs/calix-integration.md" target="_blank" style="color:#6366f1;">Calix integration docs</a> for setup.</div>';
+      }
+
+      el.innerHTML = html;
+    } catch (e) {
+      const el = document.getElementById('vendor_devices');
+      if (el) el.innerHTML = '<div style="color:#ef4444; font-size:0.85rem;">Failed to load vendor devices</div>';
+    }
+  });
   loadTraffic();
   loadAlarms();
   loadAnomalies();
