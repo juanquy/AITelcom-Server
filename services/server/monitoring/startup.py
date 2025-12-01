@@ -130,16 +130,16 @@ async def start_prediction_engine(app):
 
 
 async def stop_monitoring_tasks(app):
-    """Stop all monitoring background tasks on shutdown."""
+    """Stop all monitoring background tasks."""
     tasks = [
-        app.state.get("snmp_monitor_task"),
-        app.state.get("anomaly_detector_task"),
-        app.state.get("root_cause_task"),
-        app.state.get("prediction_task"),
+        getattr(app.state, "snmp_monitor_task", None),
+        getattr(app.state, "anomaly_detector_task", None),
+        getattr(app.state, "root_cause_task", None),
+        getattr(app.state, "prediction_task", None),
     ]
     
     for task in tasks:
-        if task:
+        if task and not task.done():
             task.cancel()
             try:
                 await task

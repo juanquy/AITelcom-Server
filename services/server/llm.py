@@ -23,9 +23,17 @@ class LLMClient:
         if self.cfg.provider == "mock":
             return self._mock_reply(prompt)
         elif self.cfg.provider == "vllm":
-            return await self._chat_vllm(prompt)
+            try:
+                return await self._chat_vllm(prompt)
+            except Exception as e:
+                print(f"vLLM error, falling back to mock: {e}")
+                return self._mock_reply(prompt)
         elif self.cfg.provider == "ollama":
-            return await self._chat_openai_compatible(prompt)
+            try:
+                return await self._chat_openai_compatible(prompt)
+            except Exception as e:
+                print(f"Ollama error, falling back to mock: {e}")
+                return self._mock_reply(prompt)
         else:
             return self._mock_reply(prompt)
 
@@ -101,25 +109,39 @@ class LLMClient:
                                 continue
             return gen()
         else:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=60.0, verify=False) as client:
                 resp = await client.post(url, json=payload, headers=headers)
                 resp.raise_for_status()
                 return resp.json()
 
     async def chat_with_tools(self, messages: List[Dict[str, Any]], tools: List[Dict[str, Any]], stream: bool = False) -> Dict[str, Any]:
         if self.cfg.provider in ("vllm", "ollama"):
-            data = await self._openai_chat(messages, tools=tools, stream=False)
-            return data
+            try:
+                data = await self._openai_chat(messages, tools=tools, stream=False)
+                return data
+            except Exception as e:
+                print(f"LLM error in chat_with_tools, falling back to mock: {e}")
+                # Fallback to simple chat
+                text = self._mock_reply("\n".join([m.get("content", "") for m in messages if m.get("role") == "user"]))
+                return {"choices": [{"message": {"role": "assistant", "content": text}}]}
         # Fallback to simple chat
         text = await self.chat("\n".join([m.get("content", "") for m in messages if m.get("role") == "user"]))
         return {"choices": [{"message": {"role": "assistant", "content": text}}]}
 
     def _mock_reply(self, prompt: str) -> str:
-        # Simple, safe offline response for development
+        # Friendly offline response for development
+        if any(word in prompt.lower() for word in ['hello', 'hi', 'hey', 'greetings']):
+            return (
+                "Hello! I'm your Network Operations Assistant. "
+                "I'm currently running in mock mode, but I'm here to help! "
+                "You can ask me about network devices, interfaces, or request configuration plans. "
+                "What can I help you with today?"
+            )
         return (
-            "[mock] I read your request and will propose steps "
-            "with risk, validation, and rollback. Provide 'facts <device>' "
-            "or 'intf <device> <interface>' or 'plan <target>'."
+            "I understand you're looking for network assistance. "
+            "I can help you check device facts, analyze interfaces, or propose configuration changes. "
+            "Try asking: 'Show me device facts' or 'What's the status of my network?' "
+            "(Note: I'm running in mock mode - configure a real LLM provider for full functionality)"
         )
 
     async def _chat_vllm(self, prompt: str) -> str:
@@ -142,7 +164,7 @@ class LLMClient:
 
         url = self.cfg.base_url.rstrip("/") + "/v1/chat/completions"
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=30.0, verify=False) as client:
                 resp = await client.post(url, json=payload, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
@@ -172,8 +194,9 @@ class LLMClient:
             "temperature": self.cfg.temperature,
         }
         url = self.cfg.base_url.rstrip("/") + "/v1/chat/completions"
+        print(f"[DEBUG] Ollama connection: provider={self.cfg.provider}, base_url={self.cfg.base_url}, url={url}")
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=30.0, verify=False) as client:
                 resp = await client.post(url, json=payload, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()

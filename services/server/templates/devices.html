@@ -7,103 +7,112 @@
             <h1 class="display-6">Device Management</h1>
             <p class="text-muted">Manage your network inventory for direct polling (Napalm).</p>
         </div>
-        <div class="col-auto">
-            <button class="btn btn-danger me-2" id="deleteSelectedBtn" onclick="deleteSelected()" style="display:none;">
-                <i class="bi bi-trash"></i> Delete Selected
-            </button>
-            <button class="btn btn-primary" onclick="openAddModal()">
-                <i class="bi bi-plus-lg"></i> Add Device
-            </button>
-        </div>
     </div>
 
-    <div class="card shadow-sm">
-        <div class="card-body p-0">
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead class="table-light">
-                        <tr>
-                            <th style="width: 40px;">
-                                <input type="checkbox" id="selectAll" onchange="toggleSelectAll()">
-                            </th>
-                            <th>Hostname</th>
-                            <th>Driver</th>
-                            <th>Username</th>
-                            <th>Password</th>
-                            <th>Secret</th>
-                            <th class="text-end">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody id="deviceList">
-                        <!-- Populated by JS -->
-                    </tbody>
-                </table>
+    <div class="row">
+        <!-- Left Column: Add/Edit Form -->
+        <div class="col-md-4 mb-4">
+            <div class="card shadow-sm sticky-top" style="top: 20px; z-index: 1;">
+                <div class="card-header bg-transparent border-bottom-0 pt-3">
+                    <h5 class="card-title mb-0" id="formTitle">Add Device</h5>
+                </div>
+                <div class="card-body">
+                    <form id="deviceForm">
+                        <input type="hidden" id="editIndex" value="-1">
+                        <div class="mb-3">
+                            <label class="form-label small text-muted text-uppercase fw-bold">Connection Details</label>
+                            <div class="mb-2">
+                                <input type="text" class="form-control form-control-sm" id="d_host" required
+                                    placeholder="Hostname / IP (e.g. 192.168.1.1)">
+                            </div>
+                            <div class="mb-2">
+                                <select class="form-select form-select-sm" id="d_driver" required>
+                                    <option value="" disabled selected>Select Driver...</option>
+                                    <option value="ios">Cisco IOS</option>
+                                    <option value="junos">Juniper Junos</option>
+                                    <option value="eos">Arista EOS</option>
+                                    <option value="nxos">Cisco NX-OS</option>
+                                    <option value="iosxr">Cisco IOS-XR</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small text-muted text-uppercase fw-bold">Credentials</label>
+                            <div class="mb-2">
+                                <input type="text" class="form-control form-control-sm" id="d_user" required
+                                    placeholder="Username">
+                            </div>
+                            <div class="mb-2">
+                                <input type="password" class="form-control form-control-sm" id="d_pass" required
+                                    placeholder="Password">
+                            </div>
+                            <div class="mb-2">
+                                <input type="password" class="form-control form-control-sm" id="d_secret"
+                                    placeholder="Enable Secret (Optional)">
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small text-muted text-uppercase fw-bold">SNMP Monitoring</label>
+                            <div class="mb-2">
+                                <select class="form-select form-select-sm" id="d_vendor">
+                                    <option value="">Auto-detect Vendor</option>
+                                    <option value="mikrotik">Mikrotik</option>
+                                    <option value="fortinet">Fortinet</option>
+                                    <option value="juniper">Juniper</option>
+                                    <option value="nokia">Nokia</option>
+                                </select>
+                            </div>
+                            <div class="mb-2">
+                                <input type="text" class="form-control form-control-sm" id="d_snmp_community"
+                                    placeholder="Community String (e.g. public)">
+                            </div>
+                        </div>
+
+                        <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                            <button type="button" class="btn btn-sm btn-outline-secondary me-md-2"
+                                onclick="resetForm()">Cancel</button>
+                            <button type="button" class="btn btn-sm btn-primary" onclick="saveDevice()">Save
+                                Device</button>
+                        </div>
+                    </form>
+                </div>
             </div>
         </div>
-    </div>
-</div>
 
-<!-- Add/Edit Modal -->
-<div class="modal fade" id="deviceModal" tabindex="-1">
-    <div class="modal-dialog modal-sm">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="modalTitle">Add Device</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <form id="deviceForm">
-                    <input type="hidden" id="editIndex">
-                    <div class="mb-2">
-                        <label class="form-label small">Hostname / IP</label>
-                        <input type="text" class="form-control form-control-sm" id="d_host" required
-                            placeholder="192.168.1.1" style="max-width: 250px;">
+        <!-- Right Column: Device List -->
+        <div class="col-md-8">
+            <div class="card shadow-sm">
+                <div
+                    class="card-header bg-transparent border-bottom-0 pt-3 d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0">Inventory</h5>
+                    <button class="btn btn-sm btn-danger" id="deleteSelectedBtn" onclick="deleteSelected()"
+                        style="display:none;">
+                        <i class="bi bi-trash"></i> Delete Selected
+                    </button>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width: 40px;">
+                                        <input type="checkbox" id="selectAll" onchange="toggleSelectAll()">
+                                    </th>
+                                    <th>Device</th>
+                                    <th>Driver</th>
+                                    <th>Auth</th>
+                                    <th>SNMP</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="deviceList">
+                                <!-- Populated by JS -->
+                            </tbody>
+                        </table>
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label small">Driver</label>
-                        <select class="form-select form-select-sm" id="d_driver" required style="max-width: 250px;">
-                            <option value="ios">Cisco IOS</option>
-                            <option value="junos">Juniper Junos</option>
-                            <option value="eos">Arista EOS</option>
-                            <option value="nxos">Cisco NX-OS</option>
-                            <option value="iosxr">Cisco IOS-XR</option>
-                        </select>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label small">Username</label>
-                        <input type="text" class="form-control form-control-sm" id="d_user" required
-                            style="max-width: 250px;">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label small">Password</label>
-                        <input type="password" class="form-control form-control-sm" id="d_pass" required
-                            style="max-width: 250px;">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label small">Secret (Optional)</label>
-                        <input type="password" class="form-control form-control-sm" id="d_secret"
-                            placeholder="Enable secret" style="max-width: 250px;">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label small">SNMP Community (Optional)</label>
-                        <input type="text" class="form-control form-control-sm" id="d_snmp_community"
-                            placeholder="public" style="max-width: 250px;">
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label small">Vendor (SNMP)</label>
-                        <select class="form-select form-select-sm" id="d_vendor" style="max-width: 250px;">
-                            <option value="">Auto-detect / None</option>
-                            <option value="mikrotik">Mikrotik</option>
-                            <option value="fortinet">Fortinet</option>
-                            <option value="juniper">Juniper</option>
-                            <option value="nokia">Nokia</option>
-                        </select>
-                    </div>
-                </form>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-                <button type="button" class="btn btn-primary" onclick="saveDevice()">Save</button>
+                </div>
             </div>
         </div>
     </div>
@@ -114,10 +123,8 @@
 {% block scripts %}
 <script>
     let devices = [];
-    let modal;
 
     document.addEventListener('DOMContentLoaded', () => {
-        modal = new bootstrap.Modal(document.getElementById('deviceModal'));
         loadDevices();
     });
 
@@ -137,19 +144,28 @@
         tbody.innerHTML = '';
         devices.forEach((d, i) => {
             const tr = document.createElement('tr');
-            const secret = d.optional_args && d.optional_args.secret ? '********' : '<span class="text-muted">-</span>';
+            const secret = d.optional_args && d.optional_args.secret ? '<i class="bi bi-check-circle-fill text-success" title="Set"></i>' : '<span class="text-muted">-</span>';
+            const snmp = d.optional_args && d.optional_args.snmp_community ?
+                `<span class="badge bg-info text-dark">${d.optional_args.vendor || 'Auto'}</span>` :
+                '<span class="text-muted">-</span>';
+
             tr.innerHTML = `
       <td><input type="checkbox" class="device-checkbox" data-index="${i}" onchange="updateDeleteButton()"></td>
-      <td><span class="fw-bold">${d.hostname}</span></td>
+      <td>
+        <div class="fw-bold">${d.hostname}</div>
+        <div class="small text-muted">${d.username}</div>
+      </td>
       <td><span class="badge bg-secondary">${d.driver}</span></td>
-      <td>${d.username}</td>
-      <td>********</td>
-      <td>${secret}</td>
+      <td>
+        <span class="small text-muted">Pass: ***</span>
+        <span class="small text-muted ms-2">Secret: ${secret}</span>
+      </td>
+      <td>${snmp}</td>
       <td class="text-end">
-        <button class="btn btn-sm btn-outline-primary me-1" onclick="editDevice(${i})" title="Edit device">
+        <button class="btn btn-outline-primary me-1" onclick="editDevice(${i})" title="Edit device">
           <i class="bi bi-pencil"></i> Edit
         </button>
-        <button class="btn btn-sm btn-outline-danger" onclick="deleteDevice(${i})" title="Delete device">
+        <button class="btn btn-outline-danger" onclick="deleteDevice(${i})" title="Delete device">
           <i class="bi bi-trash"></i> Delete
         </button>
       </td>
@@ -186,16 +202,21 @@
         await pushUpdate();
         document.getElementById('selectAll').checked = false;
     }
-    function openAddModal() {
-        document.getElementById('modalTitle').innerText = 'Add Device';
+
+    function resetForm() {
+        document.getElementById('formTitle').innerText = 'Add Device';
         document.getElementById('deviceForm').reset();
         document.getElementById('editIndex').value = '-1';
-        modal.show();
+        // Highlight effect to show reset
+        const card = document.querySelector('.col-md-4 .card');
+        card.style.transition = 'box-shadow 0.3s';
+        card.style.boxShadow = '0 0 0 0.25rem rgba(13, 110, 253, 0.25)';
+        setTimeout(() => { card.style.boxShadow = ''; }, 300);
     }
 
     function editDevice(i) {
         const d = devices[i];
-        document.getElementById('modalTitle').innerText = 'Edit Device';
+        document.getElementById('formTitle').innerText = 'Edit Device';
         document.getElementById('d_host').value = d.hostname;
         document.getElementById('d_driver').value = d.driver;
         document.getElementById('d_user').value = d.username;
@@ -204,7 +225,15 @@
         document.getElementById('d_snmp_community').value = (d.optional_args && d.optional_args.snmp_community) || '';
         document.getElementById('d_vendor').value = (d.optional_args && d.optional_args.vendor) || '';
         document.getElementById('editIndex').value = i;
-        modal.show();
+
+        // Scroll to top on mobile
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+
+        // Highlight form
+        const card = document.querySelector('.col-md-4 .card');
+        card.style.transition = 'box-shadow 0.3s';
+        card.style.boxShadow = '0 0 0 0.25rem rgba(255, 193, 7, 0.5)';
+        setTimeout(() => { card.style.boxShadow = ''; }, 500);
     }
 
     async function saveDevice() {
@@ -242,7 +271,7 @@
         }
 
         await pushUpdate();
-        modal.hide();
+        resetForm();
     }
 
     async function deleteDevice(i) {

@@ -222,7 +222,7 @@
       <h3>Site Map</h3>
       <div id="c_map" style="height:100%; width:100%;"></div>
     </div>
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel" style="grid-column:1 / span 2; grid-row: span 2;">
       <h3>Zabbix Charts</h3>
       <div style="margin-bottom:12px; display:flex; gap:12px; align-items:flex-start;">
         <div style="flex:1;">
@@ -247,7 +247,7 @@
           <button id="z_test" onclick="testZabbixData()" class="secondary">Test Data</button>
         </div>
       </div>
-      <div id="c_zabbix" style="min-height:500px; width:100%;"></div>
+      <div id="c_zabbix" style="min-height:600px; width:100%;"></div>
     </div>
   </div>
 </div>
@@ -369,14 +369,14 @@
     <button id="chat-toggle-btn" class="chat-toggle">−</button>
   </div>
   <div id="chat-body" class="chat-body">
-    <div id="reply"
-      style="max-height:200px; overflow-y:auto; padding:8px; font-size:0.9rem; color:#cbd5e1; margin-bottom:8px;">
+    <div id="chat-reply"
+      style="max-height:200px; overflow-y:auto; padding:8px; font-size:0.9rem; color:#ffffff; margin-bottom:8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; min-height: 60px;">
     </div>
     <div style="display:flex; gap:4px; margin-bottom:8px;">
       <button id="speak" class="secondary" style="flex:1;">🔊 Speak</button>
     </div>
     <div style="display:flex; gap:4px;">
-      <input id="msg" placeholder="Ask the agent..." style="flex:1;" />
+      <input id="msg" placeholder="Ask the agent..." style="flex:1;" onkeypress="if(event.key==='Enter') send()" />
       <button onclick="send()">Send</button>
       <button id="mic" class="secondary">🎙️</button>
     </div>
@@ -667,10 +667,14 @@
   }
 
   async function send() {
+    console.log('[CHAT] send() called');
     const i = document.getElementById('msg');
-    const reply = document.getElementById('reply');
-    const useWs = localStorage.getItem('pref_streaming') !== '0';
-    reply.textContent = '';
+    const reply = document.getElementById('chat-reply');
+    console.log('[CHAT] Input value:', i.value);
+    console.log('[CHAT] Reply element:', reply);
+    const useWs = false; // Force HTTP mode instead of WebSocket
+    // Don't clear reply - let responses accumulate or be replaced
+    // reply.textContent = '';
     if (useWs) {
       try {
         const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/chat');
@@ -699,9 +703,26 @@
         reply.textContent = j.reply || JSON.stringify(j);
       }
     } else {
-      const r = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: i.value }) });
-      const j = await r.json();
-      reply.textContent = j.reply || JSON.stringify(j);
+      console.log('[CHAT] Using HTTP mode');
+      try {
+        const r = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: i.value }) });
+        console.log('[CHAT] Response status:', r.status);
+        const j = await r.json();
+        console.log('[CHAT] Response data:', j);
+        const responseText = j.reply || JSON.stringify(j);
+        // Use innerHTML with strong inline styling to force visibility
+        reply.innerHTML = `<span style="color: #ffffff !important; font-size: 14px; line-height: 1.5; display: block;">${responseText}</span>`;
+        console.log('[CHAT] Reply HTML set to:', reply.innerHTML);
+        console.log('[CHAT] Reply element visible?', reply.offsetHeight > 0);
+        console.log('[CHAT] Reply element parent:', reply.parentElement);
+        // Force visibility
+        reply.style.display = 'block';
+        reply.style.visibility = 'visible';
+        reply.style.opacity = '1';
+      } catch (err) {
+        console.error('[CHAT] Error:', err);
+        reply.innerHTML = `<span style="color: #ff0000 !important;">Error: ${err.message}</span>`;
+      }
     }
     i.value = '';
   }
@@ -1395,41 +1416,73 @@
       // Color palette - vibrant colors for better visibility
       const colors = ['#5470c6', '#91cc75', '#fac858', '#ee6666', '#73c0de', '#3ba272', '#fc8452', '#9a60b4', '#ea7ccc'];
 
-      const seriesList = Object.keys(series).map((k, idx) => ({
-        name: itemNames[k],
-        type: 'line',
-        data: series[k].sort((a, b) => a[0] - b[0]),
-        smooth: true,
-        showSymbol: false,
-        symbolSize: 6,
-        lineStyle: {
-          width: 2.5,
-          color: colors[idx % colors.length]
-        },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0, y: 0, x2: 0, y2: 1,
-            colorStops: [
-              { offset: 0, color: colors[idx % colors.length] + '40' },
-              { offset: 1, color: colors[idx % colors.length] + '05' }
-            ]
+      // Split Charts (Grid Layout)
+      const count = Object.keys(series).length;
+      const gridHeight = 80 / count; // Percentage height for each grid
+
+      const grids = [];
+      const xAxes = [];
+      const yAxes = [];
+      const seriesList = [];
+
+      Object.keys(series).forEach((k, idx) => {
+        // Create a grid for each series
+        grids.push({
+          top: `${10 + idx * gridHeight}%`,
+          height: `${gridHeight - 5}%`, // Leave 5% gap
+          left: 60,
+          right: 40,
+          containLabel: true
+        });
+
+        // X Axis for this grid
+        xAxes.push({
+          type: 'time',
+          gridIndex: idx,
+          boundaryGap: false,
+          axisLine: { lineStyle: { color: '#555' } },
+          axisLabel: { show: idx === count - 1, color: '#999' }, // Only show label on bottom chart
+          splitLine: { show: false }
+        });
+
+        // Y Axis for this grid
+        yAxes.push({
+          type: 'value',
+          gridIndex: idx,
+          name: itemNames[k].length > 15 ? itemNames[k].substring(0, 12) + '...' : itemNames[k],
+          nameLocation: 'middle',
+          nameGap: 40,
+          nameTextStyle: { color: '#ccc', fontSize: 11 },
+          splitLine: { lineStyle: { color: 'rgba(255,255,255,0.05)' } },
+          axisLabel: { color: '#999' }
+        });
+
+        // Series
+        seriesList.push({
+          name: itemNames[k],
+          type: 'line',
+          xAxisIndex: idx,
+          yAxisIndex: idx,
+          data: series[k].sort((a, b) => a[0] - b[0]),
+          smooth: true,
+          showSymbol: false,
+          symbolSize: 6,
+          lineStyle: {
+            width: 2.5,
+            color: colors[idx % colors.length]
+          },
+          emphasis: {
+            focus: 'series',
+            lineStyle: { width: 3.5 }
           }
-        },
-        emphasis: {
-          focus: 'series',
-          lineStyle: { width: 3.5 }
-        }
-      }));
+        });
+      });
 
       const option = {
         backgroundColor: 'transparent',
         tooltip: {
           trigger: 'axis',
-          axisPointer: {
-            type: 'cross',
-            label: { backgroundColor: '#6a7985' }
-          },
+          axisPointer: { type: 'cross', label: { backgroundColor: '#6a7985' } },
           backgroundColor: 'rgba(0, 0, 0, 0.8)',
           borderColor: '#333',
           borderWidth: 1,
@@ -1441,9 +1494,9 @@
             let html = `<div style="font-weight:bold; margin-bottom:4px;">${fmt.format(time)}</div>`;
             params.forEach(p => {
               html += `<div style="margin:2px 0;">
-                <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${p.color}; margin-right:6px;"></span>
-                ${p.seriesName}: <strong>${p.value[1].toFixed(2)}</strong>
-              </div>`;
+                 <span style="display:inline-block; width:10px; height:10px; border-radius:50%; background:${p.color}; margin-right:6px;"></span>
+                 ${p.seriesName}: <strong>${p.value[1].toFixed(2)}</strong>
+               </div>`;
             });
             return html;
           }
@@ -1451,58 +1504,14 @@
         legend: {
           data: seriesList.map(s => s.name),
           textStyle: { color: '#ccc' },
-          top: 10,
+          top: 0,
           type: 'scroll'
         },
-        grid: {
-          top: 60,
-          bottom: 80,
-          left: 60,
-          right: 40,
-          containLabel: true
-        },
-        xAxis: {
-          type: 'time',
-          boundaryGap: false,
-          axisLine: { lineStyle: { color: '#555' } },
-          axisLabel: {
-            color: '#999',
-            formatter: (val) => dtf().format(new Date(val))
-          },
-          splitLine: { show: false }
-        },
-        yAxis: {
-          type: 'value',
-          axisLine: { lineStyle: { color: '#555' } },
-          axisLabel: { color: '#999' },
-          splitLine: {
-            lineStyle: {
-              color: 'rgba(255,255,255,0.08)',
-              type: 'dashed'
-            }
-          }
-        },
-        dataZoom: [
-          {
-            type: 'inside',
-            start: 0,
-            end: 100
-          },
-          {
-            type: 'slider',
-            start: 0,
-            end: 100,
-            height: 20,
-            bottom: 10,
-            borderColor: '#555',
-            fillerColor: 'rgba(84, 112, 198, 0.2)',
-            handleStyle: { color: '#5470c6' },
-            textStyle: { color: '#999' }
-          }
-        ],
+        grid: grids,
+        xAxis: xAxes,
+        yAxis: yAxes,
         series: seriesList
       };
-
       chart.setOption(option, true);
     } catch (e) { console.error(e); alert('Error loading Zabbix data: ' + e.message); }
   };

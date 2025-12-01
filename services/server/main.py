@@ -367,8 +367,13 @@ def create_app() -> FastAPI:
 
     @app.post("/chat")
     async def chat(req: ChatRequest) -> Dict[str, Any]:
-        out = await agent.chat(req.input, meta={"site": (req.metadata or {}).get("site") if req.metadata else None})
-        return out
+        try:
+            out = await agent.chat(req.input, meta={"site": (req.metadata or {}).get("site") if req.metadata else None})
+            return out
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return {"reply": f"Error: {str(e)}", "error": str(e)}
 
     @app.post("/actions/plan")
     async def plan(req: PlanRequest) -> Dict[str, Any]:

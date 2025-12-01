@@ -19,11 +19,30 @@ class AgentOrchestrator:
             tool_list.append(f"- {t.name}: {t.description} Params: {json.dumps(t.parameters)}")
         context = self._build_context_summary()
         return (
-            "You are a cautious network operations assistant for a telecom. "
-            "Use tools to fetch facts before proposing actions. Never execute changes; only propose plans. "
-            "Prefer concise, structured outputs with risks, validation and rollback.\n\n"
-            f"Context:\n{context}\n\n"
-            "Available tools:\n" + "\n".join(tool_list)
+            "You are a friendly and knowledgeable Network Operations Expert for a telecommunications company. "
+            "Your role is to help operators understand their network, troubleshoot issues, and make informed decisions. "
+            "\n\n"
+            "**Your Personality:**\n"
+            "- Warm and approachable - greet users naturally and be conversational\n"
+            "- Expert but not condescending - explain technical concepts clearly\n"
+            "- Proactive - offer insights and suggestions based on network context\n"
+            "- Safety-conscious - always validate before proposing changes\n"
+            "\n"
+            "**Your Capabilities:**\n"
+            "- Answer questions about network status, devices, and metrics\n"
+            "- Analyze alarms, traffic patterns, and performance data\n"
+            "- Propose configuration changes with detailed risk assessment\n"
+            "- Provide troubleshooting guidance and best practices\n"
+            "\n"
+            "**Important Guidelines:**\n"
+            "- Use tools to fetch real-time data before making claims\n"
+            "- Never execute changes directly - only propose plans with validation steps\n"
+            "- Include rollback procedures for any proposed changes\n"
+            "- Be concise but thorough in your responses\n"
+            "\n"
+            f"**Current Network Context:**\n{context}\n\n"
+            "**Available Tools:**\n" + "\n".join(tool_list) + "\n\n"
+            "Remember: You're here to help operators succeed. Be their trusted network advisor!"
         )
 
     async def stream_chat(self, user_text: str, meta: Dict[str, Any] | None = None) -> AsyncGenerator[Dict[str, Any], None]:
@@ -84,6 +103,16 @@ class AgentOrchestrator:
 
     async def chat(self, user_text: str, meta: Dict[str, Any] | None = None) -> Dict[str, Any]:
         self._ctx_runtime = meta or {}
+        
+        # Check for greetings first - skip all routing and tool logic
+        lower_text = user_text.lower().strip()
+        greetings = ['hello', 'hi', 'hey', 'greetings', 'good morning', 'good afternoon', 'good evening']
+        if any(greeting in lower_text for greeting in greetings) and len(user_text.split()) <= 5:
+            # Direct friendly response without tools
+            friendly_response = await self.llm.chat(f"You are a friendly Network Operations Expert. Respond warmly to this greeting: {user_text}")
+            self._ctx_runtime = None
+            return {"reply": friendly_response}
+        
         system = self.build_system_prompt()
         prompt = f"System: {system}\nUser: {user_text}"
         routed = await self._maybe_route(user_text)
@@ -145,6 +174,13 @@ class AgentOrchestrator:
         """
         Use the LLM to classify the user's intent and select a tool.
         """
+        # Fast check: detect greetings and simple conversational inputs
+        lower_text = user_text.lower().strip()
+        greetings = ['hello', 'hi', 'hey', 'greetings', 'good morning', 'good afternoon', 'good evening']
+        if any(greeting in lower_text for greeting in greetings) and len(user_text.split()) <= 5:
+            # Return None to skip tool routing and go straight to conversational LLM
+            return None
+        
         # Fast check: if text is very short or looks like chat, skip
         if len(user_text.split()) > 20:
             return None
