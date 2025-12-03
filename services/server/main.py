@@ -128,6 +128,12 @@ def create_app() -> FastAPI:
     # WS action broadcast set
     app.state.action_sockets = set()
 
+    # Mount static files for JavaScript utilities
+    from fastapi.staticfiles import StaticFiles
+    static_dir = os.path.join(os.path.dirname(__file__), "static")
+    if os.path.exists(static_dir):
+        app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
     # LLM configuration: prefer UI settings where present, fallback to env
     def build_llm_config_from_settings(stg: Settings) -> LLMConfig:
         return LLMConfig(
