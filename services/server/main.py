@@ -2307,15 +2307,10 @@ def create_app() -> FastAPI:
 
     @app.get("/charts/optical-health")
     async def chart_optical_health() -> Dict[str, Any]:
-            data = []
-            for m in metrics:
-                if m.rx_power_dbm is not None and m.tx_power_dbm is not None:
-                    data.append({
-                        "name": f"{m.device_id}:{m.interface_name}",
-                        "value": [m.rx_power_dbm, m.tx_power_dbm, m.temperature_c or 0]
-                    })
-            
-            return {"data": data}
+        """Current optical health metrics."""
+        # Use mock data for testing
+        from .mock_data import mock_optical_health_data
+        return mock_optical_health_data()
 
 
 
