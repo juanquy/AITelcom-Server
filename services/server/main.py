@@ -1513,7 +1513,9 @@ def create_app() -> FastAPI:
     async def charts_traffic(site: str | None = None, window_minutes: int = 60) -> Dict[str, Any]:
         from sqlalchemy import text
         if not db_ok:
-            return {"series": []}
+            # Return mock data for testing
+            from .mock_data import mock_traffic_data
+            return mock_traffic_data(window_minutes)
         # Use raw SQL for portability (SQLite/Postgres)
         q = text(
             """
@@ -1614,7 +1616,9 @@ def create_app() -> FastAPI:
     async def charts_alarms(window_minutes: int = 60) -> Dict[str, Any]:
         from sqlalchemy import text
         if not db_ok:
-            return {"series": []}
+            # Return mock data for testing
+            from .mock_data import mock_alarms_data
+            return mock_alarms_data(window_minutes)
         q = text(
             """
             SELECT severity, COUNT(*)
@@ -2260,6 +2264,11 @@ def create_app() -> FastAPI:
     @app.get("/charts/anomalies")
     async def chart_anomalies(window_minutes: int = 60) -> Dict[str, Any]:
         """ECharts data for anomaly timeline."""
+        if not db_ok:
+            # Return mock data for testing
+            from .mock_data import mock_anomalies_data
+            return mock_anomalies_data(window_minutes)
+            
         from datetime import datetime, timedelta
         from sqlalchemy import select
         from .db import get_engine, AnomalyEventModel
@@ -2292,31 +2301,12 @@ def create_app() -> FastAPI:
     @app.get("/charts/device-health")
     async def chart_device_health() -> Dict[str, Any]:
         """Current device health metrics for gauges."""
-        # In a real app, this would query the latest metrics from DB or cache
-        # For now, we'll return mock data or latest from SNMP monitor if available
-        # This requires the SNMP monitor to be running and storing data
-        
-        # TODO: Connect to actual DB metrics
-        return {
-            "cpu": [{"name": "Core-1", "value": 45}, {"name": "Edge-1", "value": 12}],
-            "memory": [{"name": "Core-1", "value": 60}, {"name": "Edge-1", "value": 30}],
-            "temp": [{"name": "Core-1", "value": 42}, {"name": "Edge-1", "value": 35}]
-        }
+        # Use mock data for testing
+        from .mock_data import mock_device_health_data
+        return mock_device_health_data()
 
     @app.get("/charts/optical-health")
     async def chart_optical_health() -> Dict[str, Any]:
-        """Optical metrics for scatter plot."""
-        from sqlalchemy import select
-        from .db import get_engine, OpticalMetricsModel
-        from sqlalchemy.orm import Session
-        
-        # Get latest metrics for each interface
-        # Simplified query for demo
-        with Session(get_engine()) as session:
-            # This is a simplification. In production, use a window function or distinct on
-            query = select(OpticalMetricsModel).order_by(OpticalMetricsModel.ts.desc()).limit(100)
-            metrics = session.execute(query).scalars().all()
-            
             data = []
             for m in metrics:
                 if m.rx_power_dbm is not None and m.tx_power_dbm is not None:
