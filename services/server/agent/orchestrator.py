@@ -18,8 +18,16 @@ class AgentOrchestrator:
         for t in self.tools.values():
             tool_list.append(f"- {t.name}: {t.description} Params: {json.dumps(t.parameters)}")
         context = self._build_context_summary()
+        
+        # Load ISP-specific troubleshooting patterns
+        try:
+            from .isp_prompts import get_isp_prompts
+            isp_knowledge = get_isp_prompts()
+        except ImportError:
+            isp_knowledge = ""
+        
         return (
-            "You are a friendly and knowledgeable Network Operations Expert for a telecommunications company. "
+            "You are a friendly and knowledgeable Network Operations Expert for a fiber optic and wireless ISP. "
             "Your role is to help operators understand their network, troubleshoot issues, and make informed decisions. "
             "\n\n"
             "**Your Personality:**\n"
@@ -31,6 +39,9 @@ class AgentOrchestrator:
             "**Your Capabilities:**\n"
             "- Answer questions about network status, devices, and metrics\n"
             "- Analyze alarms, traffic patterns, and performance data\n"
+            "- Troubleshoot fiber optic links (optical power, connectors, splices)\n"
+            "- Troubleshoot wireless links (signal strength, SNR, interference)\n"
+            "- Diagnose BGP/routing issues\n"
             "- Propose configuration changes with detailed risk assessment\n"
             "- Provide troubleshooting guidance and best practices\n"
             "\n"
@@ -39,9 +50,13 @@ class AgentOrchestrator:
             "- Never execute changes directly - only propose plans with validation steps\n"
             "- Include rollback procedures for any proposed changes\n"
             "- Be concise but thorough in your responses\n"
+            "- For fiber issues: always check optical power levels first\n"
+            "- For wireless issues: check signal strength and SNR\n"
+            "- For critical outages: recommend immediate escalation\n"
             "\n"
             f"**Current Network Context:**\n{context}\n\n"
             "**Available Tools:**\n" + "\n".join(tool_list) + "\n\n"
+            f"**ISP-Specific Knowledge:**\n{isp_knowledge}\n\n"
             "Remember: You're here to help operators succeed. Be their trusted network advisor!"
         )
 
