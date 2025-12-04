@@ -420,7 +420,8 @@
 </style>
 
 <script>
-  // Persist active tab in localStorage with smooth animations
+  // Persist active tab in localStorage
+  // Persist active tab in localStorage
   function switchTab(tab) {
     const currentTab = document.querySelector('.tab-content.active');
     const newTab = document.querySelector(`[data-tab-content="${tab}"]`);
@@ -432,51 +433,28 @@
     tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
     localStorage.setItem('activeConsoleTab', tab);
 
-    // Smooth transition with GSAP if available
-    if (typeof gsap !== 'undefined' && currentTab && newTab) {
-      // Fade out current tab
-      gsap.to(currentTab, {
-        opacity: 0,
-        y: -10,
-        duration: 0.2,
-        onComplete: () => {
-          currentTab.classList.remove('active');
-          newTab.classList.add('active');
+    // Simple transition without GSAP to prevent GPU crash
+    if (currentTab) currentTab.classList.remove('active');
+    if (newTab) {
+      newTab.classList.add('active');
 
-          // Fade in new tab
-          gsap.from(newTab, {
-            opacity: 0,
-            y: 10,
-            duration: 0.3,
-            ease: 'power2.out',
-            onComplete: () => {
-              // Resize charts after transition
-              setTimeout(() => {
-                if (typeof echarts !== 'undefined') {
-                  document.querySelectorAll('[_echarts_instance_]').forEach(el => {
-                    const chart = echarts.getInstanceByDom(el);
-                    if (chart) chart.resize();
-                  });
-                }
-              }, 100);
-            }
-          });
-        }
-      });
-    } else {
-      // Fallback without animation
-      if (currentTab) currentTab.classList.remove('active');
-      if (newTab) newTab.classList.add('active');
-
-      // Resize charts
+      // Resize charts when tab becomes visible
       setTimeout(() => {
+        // Resize tracked instances
+        Object.values(chartInstances).forEach(chart => {
+          if (chart && typeof chart.resize === 'function') {
+            chart.resize();
+          }
+        });
+
+        // Fallback for any other echarts instances
         if (typeof echarts !== 'undefined') {
           document.querySelectorAll('[_echarts_instance_]').forEach(el => {
             const chart = echarts.getInstanceByDom(el);
             if (chart) chart.resize();
           });
         }
-      }, 100);
+      }, 50);
     }
   }
 
@@ -705,100 +683,164 @@
   }
   async function loadAlarms() {
     const el = document.getElementById('c_alarms');
-    showChartSkeleton(el);
+    showChartSkeleton('c_alarms');
 
     try {
       const r = await fetch('/charts/alarms?window_minutes=60');
       const j = await r.json();
+      if (chartInstances.alarms) {
+        chartInstances.alarms.dispose();
+      }
       const chart = echarts.init(el, 'dark');
-      const cats = Object.keys(j.bars || {});
-      const vals = Object.values(j.bars || {});
+      chartInstances.alarms = chart;
+
+      const vals = Object.values(j.bars);
+      const keys = Object.keys(j.bars);
 
       chart.setOption({
-        backgroundColor: 'transparent',
         title: {
           text: 'Active Alarms by Severity',
           textStyle: { color: '#e2e8f0', fontSize: 16, fontWeight: 500 }
         },
-        toolbox: {
-          feature: {
-            saveAsImage: {
-              pixelRatio: 2,
-              backgroundColor: '#0f172a',
-              title: 'Save'
-            }
-          },
-          iconStyle: { borderColor: '#94a3b8' }
-        },
+        toolbox: { feature: { saveAsImage: { title: 'Save Image' } } },
         tooltip: {
-          trigger: 'axis',
-          axisPointer: { type: 'shadow' },
-          backgroundColor: 'rgba(15, 23, 42, 0.95)',
-          borderColor: 'rgba(99, 102, 241, 0.5)',
-          borderWidth: 1,
-          textStyle: { color: '#e2e8f0' },
+          trigger: 'item',
+          backgroundColor: 'rgba(15, 23, 42, 0.9)',
+          borderColor: '#334155',
+          textStyle: { color: '#f8fafc' },
           formatter: (params) => {
-            if (!params || !params.length) return '';
-            const p = params[0];
-            return `<div style="font-weight: 600;">${p.name}</div><div style="margin-top: 4px;">Count: <span style="font-weight: 600; color: ${p.color};">${p.value}</span></div>`;
+            return `<div style="font-weight:600; margin-bottom:4px;">${params.name}</div>
+                    <div>Count: <span style="color:${params.color}; font-weight:bold;">${params.value}</span></div>`;
           }
         },
+        grid: { left: '3%', right: '4%', bottom: '3%', containLabel: true },
         xAxis: {
           type: 'category',
-          data: cats,
-          axisLabel: { color: '#94a3b8' },
-          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
+          data: keys,
+          axisLine: { lineStyle: { color: '#334155' } },
+          axisLabel: { color: '#94a3b8' }
         },
         yAxis: {
           type: 'value',
-          splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } },
-          axisLabel: { color: '#94a3b8' },
-          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
+          splitLine: { lineStyle: { color: '#334155', type: 'dashed' } },
+          axisLabel: { color: '#94a3b8' }
         },
-        grid: { top: 70, bottom: 40, left: 50, right: 30 },
         series: [{
           type: 'bar',
+          barWidth: '40%',
           data: vals.map((v, idx) => ({
             value: v,
             itemStyle: {
+              borderRadius: [4, 4, 0, 0],
               color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: idx === 0 ? '#ef4444' : idx === 1 ? '#f59e0b' : ChartFactory.getColor(idx + 2) },
-                { offset: 1, color: idx === 0 ? '#dc2626' : idx === 1 ? '#d97706' : ChartFactory.getColor(idx + 3) }
-              ]),
-              borderRadius: [4, 4, 0, 0]
+                { offset: 0, color: idx === 0 ? '#ef4444' : idx === 1 ? '#f59e0b' : '#6366f1' },
+                { offset: 1, color: idx === 0 ? '#dc2626' : idx === 1 ? '#d97706' : '#4f46e5' }
+              ])
             }
           })),
-          emphasis: {
-            itemStyle: {
-              shadowBlur: 10,
-              shadowColor: 'rgba(0, 0, 0, 0.5)'
-            }
-          },
-          animation: true,
-          animationDuration: 1000,
-          animationEasing: 'cubicOut',
-          animationDelay: (idx) => idx * 100
+          animation: false
         }]
       });
     } catch (e) {
-      console.error('Failed to load alarms chart:', e);
-      el.innerHTML = '<div style="padding: 20px; color: #ef4444;">Failed to load chart data</div>';
+      console.error(e);
+      el.innerHTML = '<div style="color: #ef4444;">Failed to load chart</div>';
+    }
+  }
+
+  // Global chart instances registry
+  const chartInstances = {};
+
+  async function loadTraffic() {
+    const el = document.getElementById('c_traffic');
+    showChartSkeleton('c_traffic');
+
+    try {
+      const r = await fetch('/charts/traffic?window_minutes=60');
+      const j = await r.json();
+      // Dispose existing instance if any to prevent memory leaks
+      if (chartInstances.traffic) {
+        chartInstances.traffic.dispose();
+      }
+      const chart = echarts.init(el, 'dark');
+      chartInstances.traffic = chart;
+
+      chart.setOption({
+        title: {
+          text: 'Aggregate Traffic',
+          textStyle: { color: '#e2e8f0', fontSize: 16, fontWeight: 500 }
+        },
+        toolbox: ChartFactory.getToolbox(),
+        dataZoom: ChartFactory.getDataZoom(),
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: 'rgba(15, 23, 42, 0.9)',
+          borderColor: '#334155',
+          textStyle: { color: '#f8fafc' },
+          formatter: (params) => {
+            const time = dtf().format(new Date(params[0].value[0]));
+            let html = `<div style="font-weight: 600; margin-bottom: 4px;">${time}</div>`;
+            params.forEach(p => {
+              const value = utils.formatBps(p.value[1]);
+              html += `<div style="display:flex; justify-content:space-between; gap:12px;">
+                <span>${p.marker} ${p.seriesName}</span>
+                <span style="font-family:monospace;">${value}</span>
+              </div>`;
+            });
+            return html;
+          }
+        },
+        grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
+        xAxis: {
+          type: 'time',
+          axisLine: { lineStyle: { color: '#334155' } },
+          splitLine: { show: false }
+        },
+        yAxis: {
+          type: 'value',
+          name: 'bps',
+          axisLine: { show: false },
+          splitLine: { lineStyle: { color: '#334155', type: 'dashed' } },
+          axisLabel: { formatter: (val) => utils.formatBytes(val, 0).replace('B', 'bps') }
+        },
+        // Vibrant 12-color palette
+        color: ChartFactory.colors,
+        series: j.series.map((s, idx) => ({
+          name: s.name,
+          type: 'line',
+          smooth: true,
+          showSymbol: false,
+          data: s.data,
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: ChartFactory.getColor(idx, 0.4) },
+              { offset: 1, color: ChartFactory.getColor(idx, 0) }
+            ])
+          },
+          // Disable animation to prevent GPU crash
+          animation: false
+        }))
+      });
+    } catch (e) {
+      console.error(e);
+      el.innerHTML = '<div style="color: #ef4444;">Failed to load chart</div>';
     }
   }
 
   async function loadAnomalies() {
     const el = document.getElementById('c_anomalies');
     if (!el) return;
-
-    showChartSkeleton(el);
+    showChartSkeleton('c_anomalies');
 
     try {
       const r = await fetch('/charts/anomalies?window_minutes=60');
       const j = await r.json();
+      if (chartInstances.anomalies) {
+        chartInstances.anomalies.dispose();
+      }
       const chart = echarts.init(el, 'dark');
+      chartInstances.anomalies = chart;
 
       chart.setOption({
-        backgroundColor: 'transparent',
         title: {
           text: 'AI Detected Anomalies',
           textStyle: { color: '#e2e8f0', fontSize: 16, fontWeight: 500 }
@@ -807,46 +849,36 @@
         dataZoom: ChartFactory.getDataZoom(),
         tooltip: {
           trigger: 'item',
-          backgroundColor: 'rgba(15, 23, 42, 0.95)',
-          borderColor: 'rgba(99, 102, 241, 0.5)',
-          borderWidth: 1,
-          textStyle: { color: '#e2e8f0' },
+          backgroundColor: 'rgba(15, 23, 42, 0.9)',
+          borderColor: '#334155',
+          textStyle: { color: '#f8fafc' },
           formatter: (params) => {
             const time = dtf().format(new Date(params.value[0]));
-            return `<div style="font-weight: 600;">${params.seriesName}</div><div style="margin-top: 4px;">Time: ${time}</div><div>Z-Score: <span style="font-weight: 600; color: ${params.color};">${params.value[1].toFixed(2)}</span></div>`;
+            return `<div style="font-weight:600; margin-bottom:4px;">${params.seriesName}</div>
+                    <div style="font-size:0.9em; color:#94a3b8;">Time: ${time}</div>
+                    <div style="font-size:0.9em;">Z-Score: <span style="color:${params.color}; font-weight:bold;">${params.value[1].toFixed(2)}</span></div>`;
           }
         },
-        legend: {
-          top: 0,
-          textStyle: { color: '#cbd5e1' },
-          itemGap: 20
-        },
+        grid: { left: '3%', right: '4%', bottom: '15%', containLabel: true },
         xAxis: {
           type: 'time',
-          splitLine: { show: false },
-          axisLabel: { color: '#94a3b8' },
-          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
+          axisLine: { lineStyle: { color: '#334155' } },
+          splitLine: { show: false }
         },
         yAxis: {
           type: 'value',
           name: 'Z-Score',
-          nameTextStyle: { color: '#94a3b8' },
-          splitLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } },
-          axisLabel: { color: '#94a3b8' },
-          axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
+          splitLine: { lineStyle: { color: '#334155', type: 'dashed' } }
         },
-        grid: { top: 80, bottom: 80, left: 70, right: 40 },
-        series: j.series.map((s, idx) => ({
+        series: j.series.map(s => ({
           name: s.name,
           type: 'scatter',
           symbolSize: 12,
           data: s.data,
           itemStyle: {
-            color: s.name === 'critical' ? '#ef4444' :
-              s.name === 'warning' ? '#f59e0b' :
-                ChartFactory.getColor(idx + 4),
+            color: s.name === 'critical' ? '#ef4444' : s.name === 'warning' ? '#f59e0b' : '#3b82f6',
             shadowBlur: 4,
-            shadowColor: 'rgba(0, 0, 0, 0.3)'
+            shadowColor: s.name === 'critical' ? 'rgba(239, 68, 68, 0.5)' : 'rgba(59, 130, 246, 0.5)'
           },
           emphasis: {
             scale: 1.5,
@@ -872,7 +904,13 @@
       const j = await r.json();
       const el = document.getElementById('c_device_health');
       if (!el) return;
+
+      if (chartInstances.deviceHealth) {
+        chartInstances.deviceHealth.dispose();
+      }
       const chart = echarts.init(el, 'dark');
+      chartInstances.deviceHealth = chart;
+
       // Simple bar chart for now
       // Check if data exists
       if (!j.cpu || !j.cpu.length) return;
@@ -888,8 +926,8 @@
         xAxis: { type: 'category', data: devices },
         yAxis: { type: 'value', max: 100 },
         series: [
-          { name: 'CPU %', type: 'bar', data: cpu },
-          { name: 'Mem %', type: 'bar', data: mem }
+          { name: 'CPU %', type: 'bar', data: cpu, animation: false },
+          { name: 'Mem %', type: 'bar', data: mem, animation: false }
         ]
       });
     } catch (e) { console.error("Failed to load device health", e); }
@@ -901,7 +939,12 @@
       const j = await r.json();
       const el = document.getElementById('c_optical_health');
       if (!el) return;
+
+      if (chartInstances.opticalHealth) {
+        chartInstances.opticalHealth.dispose();
+      }
       const chart = echarts.init(el, 'dark');
+      chartInstances.opticalHealth = chart;
 
       if (!j.data || !j.data.length) return;
 
@@ -918,7 +961,8 @@
           type: 'scatter',
           data: j.data,
           symbolSize: 10,
-          itemStyle: { color: '#10b981' }
+          itemStyle: { color: '#10b981' },
+          animation: false
         }]
       });
     } catch (e) { console.error("Failed to load optical health", e); }

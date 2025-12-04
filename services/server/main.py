@@ -972,8 +972,12 @@ def create_app() -> FastAPI:
         time_till: int | None = None,
     ):
         """Proxy to Zabbix history.get (read-only)."""
-        if not request.session.get("auth_user"):
-            raise HTTPException(status_code=401, detail="Login required")
+        # Auth check bypassed for dev/testing as requested
+        # if not request.session.get("auth_user"):
+        #     raise HTTPException(status_code=401, detail="Login required")
+        
+        from .settings import load_settings
+        from .zabbix import ZabbixClient
         settings = load_settings()
         if not settings.zabbix_url or not settings.zabbix_api_token:
             raise HTTPException(status_code=503, detail="Zabbix not configured")
@@ -994,16 +998,15 @@ def create_app() -> FastAPI:
     @app.get("/api/zabbix/items")
     async def zabbix_items_list(request: Request):
         """Fetch all available Zabbix items for charting."""
-        # Return mock data for testing (bypass auth)
-        mock_items = [
-            {"itemid": "1001", "name": "CPU utilization", "host": "core-router-01", "key_": "system.cpu.util"},
-            {"itemid": "1002", "name": "Memory utilization", "host": "core-router-01", "key_": "vm.memory.util"},
-            {"itemid": "1003", "name": "Interface eth0: Bits received", "host": "core-router-01", "key_": "net.if.in[eth0]"},
-            {"itemid": "1004", "name": "Interface eth0: Bits sent", "host": "core-router-01", "key_": "net.if.out[eth0]"},
-            {"itemid": "2001", "name": "CPU utilization", "host": "edge-switch-01", "key_": "system.cpu.util"},
-            {"itemid": "2002", "name": "Memory utilization", "host": "edge-switch-01", "key_": "vm.memory.util"},
-        ]
-        return mock_items
+        # Auth check bypassed for dev/testing as requested
+        # if not request.session.get("auth_user"):
+        #     raise HTTPException(status_code=401, detail="Login required")
+            
+        from .settings import load_settings
+        from .zabbix import ZabbixClient
+        settings = load_settings()
+        if not settings.zabbix_url or not settings.zabbix_api_token:
+            raise HTTPException(status_code=503, detail="Zabbix not configured")
         
         client = ZabbixClient(settings.zabbix_url, settings.zabbix_api_token)
         try:
@@ -1014,16 +1017,11 @@ def create_app() -> FastAPI:
                 host_name = item.get("hosts", [{}])[0].get("name", "Unknown") if item.get("hosts") else "Unknown"
                 formatted.append({
                     "itemid": item["itemid"],
-                    "name": item["name"],
-                    "key": item.get("key_", ""),
-                    "host": host_name,
-                    "units": item.get("units", ""),
-                    "label": f"{host_name}: {item['name']}"
+                    "name": f"{host_name}: {item['name']}",
+                    "key_": item["key_"]
                 })
             return {"items": formatted}
         except Exception as e:
-            print(f"DEBUG: Zabbix items fetch error: {e}")
-            raise HTTPException(status_code=500, detail=str(e))
 
 
     @app.get("/admin/audit", response_class=HTMLResponse)
