@@ -977,7 +977,7 @@ def create_app() -> FastAPI:
         #     raise HTTPException(status_code=401, detail="Login required")
         
         from .settings import load_settings
-        from .zabbix import ZabbixClient
+        from .integrations.zabbix_client import ZabbixClient
         settings = load_settings()
         if not settings.zabbix_url or not settings.zabbix_api_token:
             raise HTTPException(status_code=503, detail="Zabbix not configured")
@@ -990,7 +990,8 @@ def create_app() -> FastAPI:
             if not data:
                 data = client.get_history(ids, limit=limit, time_from=time_from, time_till=time_till, history_type=0)
             
-            return {"history": data}
+            # Ensure we always return a list, never None
+            return {"history": data if data else []}
         except Exception as e:
             print(f"DEBUG: Zabbix proxy error: {e}")
             raise HTTPException(status_code=500, detail=str(e))
@@ -1003,7 +1004,7 @@ def create_app() -> FastAPI:
         #     raise HTTPException(status_code=401, detail="Login required")
             
         from .settings import load_settings
-        from .zabbix import ZabbixClient
+        from .integrations.zabbix_client import ZabbixClient
         settings = load_settings()
         if not settings.zabbix_url or not settings.zabbix_api_token:
             raise HTTPException(status_code=503, detail="Zabbix not configured")
@@ -1013,15 +1014,18 @@ def create_app() -> FastAPI:
             items = client.get_all_items(limit=500)
             # Format for frontend: include host name and item name
             formatted = []
-            for item in items:
-                host_name = item.get("hosts", [{}])[0].get("name", "Unknown") if item.get("hosts") else "Unknown"
-                formatted.append({
-                    "itemid": item["itemid"],
-                    "name": f"{host_name}: {item['name']}",
-                    "key_": item["key_"]
-                })
+            if items:  # Check if items is not None
+                for item in items:
+                    host_name = item.get("hosts", [{}])[0].get("name", "Unknown") if item.get("hosts") else "Unknown"
+                    formatted.append({
+                        "itemid": item["itemid"],
+                        "name": f"{host_name}: {item['name']}",
+                        "key_": item["key_"]
+                    })
             return {"items": formatted}
         except Exception as e:
+            print(f"DEBUG: Zabbix items fetch error: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
 
 
     @app.get("/admin/audit", response_class=HTMLResponse)
@@ -1512,44 +1516,59 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
 
     # --- Charts API (initial) ---
+    # --- Helper for Smart Mocking ---
+    def has_real_data(table_model) -> bool:
+        """Check if a table has any data to decide between mock and real data."""
+        if not db_ok:
+            return False
+        try:
+            from sqlalchemy import select
+            from sqlalchemy.orm import Session
+            from .db import get_engine
+            with Session(get_engine()) as session:
+                # Just check if there is at least one row
+                return session.execute(select(table_model).limit(1)).first() is not None
+        except Exception:
+            return False
+
+    # --- Charts API (initial) ---
     @app.get("/charts/traffic")
     async def charts_traffic(site: str | None = None, window_minutes: int = 60) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import SandvineMetricModel
         
-        # Always use mock data for testing (database is empty)
-        from .mock_data import mock_traffic_data
-        return mock_traffic_data(window_minutes)
-        
-        # Original database query code (commented out for testing)
-        # if not db_ok:
-        #     from .mock_data import mock_traffic_data
-        #     return mock_traffic_data(window_minutes)
-        # q = text(
-        #     """
-        #     SELECT strftime('%Y-%m-%dT%H:%M:00', ts) AS bucket,
-        #            SUM(traffic_bps) AS traffic_bps
-        #     FROM sandvine_metrics
-        #     WHERE ts >= datetime('now', :neg)
-        #     GROUP BY bucket
-        #     ORDER BY bucket
-        #     """
-        # ) if os.getenv("DATABASE_URL", "sqlite").startswith("sqlite") else text(
-        #     """
-        #     SELECT to_char(date_trunc('minute', ts), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
-        #            SUM(traffic_bps) AS traffic_bps
-        #     FROM sandvine_metrics
-        #     WHERE ts >= now() - (:mins || ' minutes')::interval
-        #     GROUP BY 1
-        #     ORDER BY 1
-        #     """
-        # )
-        # mins = -window_minutes
-        # neg = f"{mins} minutes"
-        # from .db import get_engine
-        # with get_engine().connect() as c:
-        #     rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
-        # data = [[r[0], float(r[1])] for r in rows]
-        # return {"series": [{"name": "aggregate", "data": data}]}
+        # Smart Mocking: Check if we have real data
+        if not has_real_data(SandvineMetricModel):
+            from .mock_data import mock_traffic_data
+            return mock_traffic_data(window_minutes)
+            
+        # Use raw SQL for portability (SQLite/Postgres)
+        q = text(
+            """
+            SELECT strftime('%Y-%m-%dT%H:%M:00', ts) AS bucket,
+                   SUM(traffic_bps) AS traffic_bps
+            FROM sandvine_metrics
+            WHERE ts >= datetime('now', :neg)
+            GROUP BY bucket
+            ORDER BY bucket
+            """
+        ) if os.getenv("DATABASE_URL", "sqlite").startswith("sqlite") else text(
+            """
+            SELECT to_char(date_trunc('minute', ts), 'YYYY-MM-DD"T"HH24:MI:00') AS bucket,
+                   SUM(traffic_bps) AS traffic_bps
+            FROM sandvine_metrics
+            WHERE ts >= now() - (:mins || ' minutes')::interval
+            GROUP BY 1
+            ORDER BY 1
+            """
+        )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        data = [[r[0], float(r[1])] for r in rows]
+        return {"series": [{"name": "aggregate", "data": data}]}
 
     @app.get("/charts/llm/throughput")
     async def charts_llm_throughput(window_minutes: int = 60) -> Dict[str, Any]:
@@ -1616,19 +1635,51 @@ def create_app() -> FastAPI:
         from .db import get_engine
         with get_engine().connect() as c:
             rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
-        data = [[r[0], float(r[1] or 0.0)] for r in rows]
-        return {"series": [{"name": "avg_latency_ms", "data": data}]}
+        data = [[r[0], float(r[1] or 0)] for r in rows]
+        return {"series": [{"name": "avg latency (ms)", "data": data}]}
 
     @app.get("/charts/alarms")
     async def charts_alarms(window_minutes: int = 60) -> Dict[str, Any]:
-        # Always use mock data for testing
-        from .mock_data import mock_alarms_data
-        return mock_alarms_data(window_minutes)
+        from sqlalchemy import text
+        from .db import ZabbixEventModel
+        
+        # Smart Mocking
+        if not has_real_data(ZabbixEventModel):
+            from .mock_data import mock_alarms_data
+            return mock_alarms_data(window_minutes)
+            
+        q = text(
+            """
+            SELECT severity, COUNT(*)
+            FROM zabbix_events
+            WHERE ts >= datetime('now', :neg)
+            GROUP BY severity
+            ORDER BY COUNT(*) DESC
+            """
+        ) if os.getenv("DATABASE_URL", "sqlite").startswith("sqlite") else text(
+            """
+            SELECT severity, COUNT(*)
+            FROM zabbix_events
+            WHERE ts >= now() - (:mins || ' minutes')::interval
+            GROUP BY severity
+            ORDER BY COUNT(*) DESC
+            """
+        )
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+        data = {str(r[0]): int(r[1]) for r in rows}
+        return {"bars": data}
 
     @app.get("/charts/latency")
     async def charts_latency(site: str | None = None, window_minutes: int = 60) -> Dict[str, Any]:
         from sqlalchemy import text
-        if not db_ok:
+        from .db import SandvineMetricModel
+        
+        # Smart Mocking
+        if not has_real_data(SandvineMetricModel):
             return {"series": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
@@ -2245,23 +2296,32 @@ def create_app() -> FastAPI:
     @app.get("/charts/anomalies")
     async def chart_anomalies(window_minutes: int = 60) -> Dict[str, Any]:
         """ECharts data for anomaly timeline."""
-        # Always use mock data for testing
-        from .mock_data import mock_anomalies_data
-        return mock_anomalies_data(window_minutes)
+        from .db import AnomalyEventModel
+        
+        # Smart Mocking
+        if not has_real_data(AnomalyEventModel):
+            from .mock_data import mock_anomalies_data
+            return mock_anomalies_data(window_minutes)
 
     @app.get("/charts/device-health")
     async def chart_device_health() -> Dict[str, Any]:
         """Current device health metrics for gauges."""
-        # Use mock data for testing
-        from .mock_data import mock_device_health_data
-        return mock_device_health_data()
+        from .db import DeviceHealthModel
+        
+        # Smart Mocking
+        if not has_real_data(DeviceHealthModel):
+            from .mock_data import mock_device_health_data
+            return mock_device_health_data()
 
     @app.get("/charts/optical-health")
     async def chart_optical_health() -> Dict[str, Any]:
         """Current optical health metrics."""
-        # Use mock data for testing
-        from .mock_data import mock_optical_health_data
-        return mock_optical_health_data()
+        from .db import OpticalMetricsModel
+        
+        # Smart Mocking
+        if not has_real_data(OpticalMetricsModel):
+            from .mock_data import mock_optical_health_data
+            return mock_optical_health_data()
 
 
 

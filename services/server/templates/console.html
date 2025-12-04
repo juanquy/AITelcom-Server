@@ -1611,7 +1611,7 @@
   function renderZabbixItems(searchTerm = '') {
     const container = document.getElementById('z_items_container');
     const filtered = searchTerm
-      ? zabbixItems.filter(item => item.label.toLowerCase().includes(searchTerm))
+      ? zabbixItems.filter(item => item.name.toLowerCase().includes(searchTerm))
       : zabbixItems;
 
     if (filtered.length === 0) {
@@ -1622,7 +1622,7 @@
     container.innerHTML = filtered.map(item => `
       <label style="display:block; padding:4px 0; cursor:pointer; font-size:13px;">
         <input type="checkbox" class="z-item-checkbox" value="${item.itemid}" onchange="updateZabbixCount()" style="margin-right:8px;">
-        <span style="color:#cbd5e1;">${item.label}</span>
+        <span style="color:#cbd5e1;">${item.name}</span>
       </label>
     `).join('');
 
