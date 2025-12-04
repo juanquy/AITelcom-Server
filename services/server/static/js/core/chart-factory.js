@@ -4,6 +4,31 @@
  */
 
 class ChartFactory {
+    /**
+     * Vibrant color palette for charts
+     */
+    static colors = [
+        '#6366f1', // Indigo
+        '#ec4899', // Pink
+        '#8b5cf6', // Purple
+        '#f59e0b', // Amber
+        '#10b981', // Emerald
+        '#3b82f6', // Blue
+        '#f97316', // Orange
+        '#14b8a6', // Teal
+        '#ef4444', // Red
+        '#a855f7', // Violet
+        '#06b6d4', // Cyan
+        '#84cc16', // Lime
+    ];
+
+    /**
+     * Get color by index (cycles through palette)
+     */
+    static getColor(index) {
+        return this.colors[index % this.colors.length];
+    }
+
     static defaultTheme = {
         backgroundColor: 'transparent',
         textStyle: { color: '#e2e8f0' },

@@ -595,27 +595,47 @@
 
   async function loadTraffic() {
     const el = document.getElementById('c_traffic');
-
-    // Show loading skeleton
-    showChartSkeleton(el);
+    showChartSkeleton('c_traffic');
 
     try {
       const r = await fetch('/charts/traffic?window_minutes=60');
       const j = await r.json();
-      const chart = echarts.init(el, 'dark');
+      if (!el) return;
 
+      const chart = echarts.init(el, 'dark');
       chart.setOption({
-        backgroundColor: 'transparent',
+        color: ['#6366f1', '#ec4899', '#8b5cf6', '#f59e0b', '#10b981', '#3b82f6', '#f97316', '#14b8a6', '#ef4444', '#a855f7', '#06b6d4', '#84cc16'],
         title: {
-          text: 'Aggregate Traffic',
+          text: 'Aggregate Traffic (last 60m)',
           textStyle: { color: '#e2e8f0', fontSize: 16, fontWeight: 500 }
         },
-        toolbox: ChartFactory.getToolbox(),
-        dataZoom: ChartFactory.getDataZoom(),
+        toolbox: {
+          feature: {
+            saveAsImage: { pixelRatio: 2, backgroundColor: '#0f172a', title: 'Save' },
+            restore: { title: 'Restore' },
+            dataView: { readOnly: true, title: 'Data', lang: ['Data View', 'Close', 'Refresh'] }
+          },
+          iconStyle: { borderColor: '#94a3b8' },
+          emphasis: { iconStyle: { borderColor: '#6366f1' } }
+        },
+        dataZoom: [
+          { type: 'inside', start: 0, end: 100 },
+          {
+            start: 0, end: 100,
+            handleStyle: { color: '#6366f1', borderColor: '#818cf8' },
+            dataBackground: {
+              lineStyle: { color: '#6366f1', opacity: 0.5 },
+              areaStyle: { color: '#6366f1', opacity: 0.2 }
+            },
+            textStyle: { color: '#94a3b8' },
+            borderColor: 'rgba(255,255,255,0.1)'
+          }
+        ],
         tooltip: {
           trigger: 'axis',
           axisPointer: {
             type: 'cross',
+            lineStyle: { color: '#94a3b8' },
             label: { backgroundColor: '#6366f1' }
           },
           backgroundColor: 'rgba(15, 23, 42, 0.95)',
@@ -665,11 +685,7 @@
           data: s.data,
           lineStyle: { width: 2 },
           areaStyle: {
-            opacity: 0.3,
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: `rgba(99, 102, 241, ${0.5 - idx * 0.1})` },
-              { offset: 1, color: `rgba(99, 102, 241, 0)` }
-            ])
+            opacity: 0.3
           },
           emphasis: {
             focus: 'series',
@@ -746,8 +762,8 @@
             value: v,
             itemStyle: {
               color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                { offset: 0, color: idx === 0 ? '#ef4444' : idx === 1 ? '#f59e0b' : '#6366f1' },
-                { offset: 1, color: idx === 0 ? '#dc2626' : idx === 1 ? '#d97706' : '#4f46e5' }
+                { offset: 0, color: idx === 0 ? '#ef4444' : idx === 1 ? '#f59e0b' : ChartFactory.getColor(idx + 2) },
+                { offset: 1, color: idx === 0 ? '#dc2626' : idx === 1 ? '#d97706' : ChartFactory.getColor(idx + 3) }
               ]),
               borderRadius: [4, 4, 0, 0]
             }
@@ -820,13 +836,15 @@
           axisLine: { lineStyle: { color: 'rgba(255,255,255,0.1)' } }
         },
         grid: { top: 80, bottom: 80, left: 70, right: 40 },
-        series: j.series.map(s => ({
+        series: j.series.map((s, idx) => ({
           name: s.name,
           type: 'scatter',
           symbolSize: 12,
           data: s.data,
           itemStyle: {
-            color: s.name === 'critical' ? '#ef4444' : (s.name === 'warning' ? '#f59e0b' : '#3b82f6'),
+            color: s.name === 'critical' ? '#ef4444' :
+              s.name === 'warning' ? '#f59e0b' :
+                ChartFactory.getColor(idx + 4),
             shadowBlur: 4,
             shadowColor: 'rgba(0, 0, 0, 0.3)'
           },
@@ -1208,9 +1226,16 @@
   })();
   // Load all charts on page load
   document.addEventListener('DOMContentLoaded', async () => {
-    await loadProfileLocale();
+    // Load profile in background (don't block charts if it fails)
+    loadProfileLocale().catch(() => { });
+
+    // Load charts immediately (don't wait for profile)
     loadTraffic();
     loadAlarms();
+    loadAnomalies();
+    loadDeviceHealth();
+    loadOpticalHealth();
+
     // Assuming loadLatency, loadTopIf, etc. are defined elsewhere or will be defined.
     // For now, I'll keep the existing chart loading structure as is,
     // and add the new vendor devices loader.
@@ -1264,11 +1289,12 @@
       if (el) el.innerHTML = '<div style="color:#ef4444; font-size:0.85rem;">Failed to load vendor devices</div>';
     }
   });
-  loadTraffic();
-  loadAlarms();
-  loadAnomalies();
-  loadDeviceHealth();
-  loadOpticalHealth();
+  // Charts are loaded in DOMContentLoaded event above - don't load them twice
+  // loadTraffic();
+  // loadAlarms();
+  // loadAnomalies();
+  // loadDeviceHealth();
+  // loadOpticalHealth();
   (async () => {
     await loadProfileLocale();
     const r = await fetch('/charts/latency?window_minutes=60');
