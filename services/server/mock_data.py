@@ -155,7 +155,9 @@ def mock_flow_top_apps_data() -> Dict[str, Any]:
     ]
     # Sort by bytes descending
     apps.sort(key=lambda x: x["bytes"], reverse=True)
-    return {"apps": apps[:10]}
+    # Format as rows for frontend
+    rows = [{"app": a["name"], "bytes": a["bytes"]} for a in apps[:10]]
+    return {"rows": rows}
 
 
 def mock_flow_top_asn_data() -> Dict[str, Any]:
@@ -171,7 +173,9 @@ def mock_flow_top_asn_data() -> Dict[str, Any]:
         {"asn": 20940, "name": "Akamai", "bytes": random.randint(200_000_000, 1_000_000_000)},
     ]
     asns.sort(key=lambda x: x["bytes"], reverse=True)
-    return {"asns": asns[:10]}
+    # Format as rows for frontend
+    rows = [{"asn": a["asn"], "bytes": a["bytes"], "label": a["name"]} for a in asns[:10]]
+    return {"rows": rows}
 
 
 def mock_availability_heatmap_data() -> Dict[str, Any]:
@@ -192,7 +196,20 @@ def mock_availability_heatmap_data() -> Dict[str, Any]:
                     "availability": round(availability, 2)
                 })
     
-    return {"data": data}
+    # Format for heatmap matrix: sites x hours
+    sites = sorted(list(set(d["device"] for d in data)))
+    hours = sorted(list(set(d["timestamp"] for d in data)))
+    
+    matrix = []
+    for site in sites:
+        site_row = []
+        for hour in hours:
+            # Find matching data point
+            val = next((d["availability"] for d in data if d["device"] == site and d["timestamp"] == hour), None)
+            site_row.append(val)
+        matrix.append(site_row)
+        
+    return {"sites": sites, "hours": hours, "matrix": matrix}
 
 
 def mock_incidents_timeline_data() -> Dict[str, Any]:
@@ -223,4 +240,67 @@ def mock_incidents_timeline_data() -> Dict[str, Any]:
     
     # Sort by timestamp descending
     incidents.sort(key=lambda x: x["timestamp"], reverse=True)
-    return {"incidents": incidents}
+    
+    # Format as rows
+    rows = []
+    for inc in incidents:
+        rows.append({
+            "site": inc["device"],
+            "start": inc["timestamp"],
+            "end": (datetime.fromisoformat(inc["timestamp"]) + timedelta(minutes=random.randint(15, 120))).isoformat(),
+            "severity": inc["severity"],
+            "confidence": round(random.uniform(0.7, 0.99), 2)
+        })
+        
+    return {"rows": rows}
+
+def mock_sankey_data(window_minutes: int = 60) -> Dict[str, Any]:
+    """Generate mock Sankey diagram data"""
+    nodes = set()
+    links = []
+    
+    apps = ["YouTube", "Netflix", "Zoom", "Teams", "Facebook"]
+    asns = ["Google", "Amazon", "Microsoft", "Cloudflare", "Akamai"]
+    
+    for app in apps:
+        nodes.add(app)
+        # Distribute traffic to ASNs
+        for asn in asns:
+            nodes.add(asn)
+            if random.random() > 0.3:
+                value = random.randint(100_000_000, 1_000_000_000)
+                links.append({"source": app, "target": asn, "value": value})
+                
+    return {"nodes": [{"name": n} for n in nodes], "links": links}
+
+
+def mock_sites_map_data() -> Dict[str, Any]:
+    """Generate mock sites map data"""
+    # Use standard sites if available, otherwise mock
+    sites = [
+        {"id": "dallas", "name": "Dallas Core", "lat": 32.7767, "lon": -96.7970, "availability": 100.0, "alarms": {"info": 2}},
+        {"id": "austin", "name": "Austin Edge", "lat": 30.2672, "lon": -97.7431, "availability": 99.8, "alarms": {"warning": 1}},
+        {"id": "houston", "name": "Houston Agg", "lat": 29.7604, "lon": -95.3698, "availability": 98.5, "alarms": {"critical": 1}},
+        {"id": "sanantonio", "name": "San Antonio", "lat": 29.4241, "lon": -98.4936, "availability": 100.0, "alarms": {}},
+    ]
+    
+    links = [
+        {"id": "link1", "a": {"lat": 32.7767, "lon": -96.7970}, "b": {"lat": 30.2672, "lon": -97.7431}, "capacity_mbps": 10000, "util_pct": 45.2},
+        {"id": "link2", "a": {"lat": 32.7767, "lon": -96.7970}, "b": {"lat": 29.7604, "lon": -95.3698}, "capacity_mbps": 10000, "util_pct": 62.8},
+        {"id": "link3", "a": {"lat": 30.2672, "lon": -97.7431}, "b": {"lat": 29.4241, "lon": -98.4936}, "capacity_mbps": 1000, "util_pct": 28.5},
+    ]
+    
+    return {"sites": sites, "links": links}
+
+
+def mock_bgp_sessions_data() -> Dict[str, Any]:
+    """Generate mock BGP session data"""
+    devices = ["dallas-core-01", "dallas-core-02", "austin-edge-01", "houston-agg-01"]
+    rows = []
+    
+    for dev in devices:
+        up = random.randint(1, 4)
+        down = 1 if random.random() > 0.8 else 0
+        rows.append({"device": dev, "up": up, "down": down})
+        
+    return {"rows": rows}

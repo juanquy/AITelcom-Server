@@ -1827,6 +1827,13 @@ def create_app() -> FastAPI:
     @app.get("/charts/availability/heatmap")
     async def charts_availability_heatmap(window_hours: int = 24) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import SyntheticProbeModel
+        
+        # Smart Mocking
+        if not has_real_data(SyntheticProbeModel):
+            from .mock_data import mock_availability_heatmap_data
+            return mock_availability_heatmap_data()
+            
         if not db_ok:
             return {"sites": [], "matrix": [], "hours": []}
         sites_cfg = os.getenv("SITES_CONFIG", os.path.join(os.getcwd(), "data", "sites.yaml"))
@@ -1935,9 +1942,15 @@ def create_app() -> FastAPI:
             s.commit()
         return {"accepted": count}
 
-    @app.get("/charts/flow/top_apps")
     async def charts_flow_top_apps(window_minutes: int = 60, limit: int = 10, direction: str = "all", site: str | None = None, group_by: str = "category") -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import FlowSummaryModel
+        
+        # Smart Mocking
+        if not has_real_data(FlowSummaryModel):
+            from .mock_data import mock_flow_top_apps_data
+            return mock_flow_top_apps_data()
+            
         if not db_ok:
             return {"rows": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
@@ -1968,9 +1981,15 @@ def create_app() -> FastAPI:
         top = sorted(agg.items(), key=lambda x: x[1], reverse=True)[:limit]
         return {"rows": [{"category": k, "bytes": v} for k, v in top]}
 
-    @app.get("/charts/flow/top_asn")
     async def charts_flow_top_asn(window_minutes: int = 60, limit: int = 10, direction: str = "all", role: str = "dst", site: str | None = None, include_names: int = 1) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import FlowSummaryModel
+        
+        # Smart Mocking
+        if not has_real_data(FlowSummaryModel):
+            from .mock_data import mock_flow_top_asn_data
+            return mock_flow_top_asn_data()
+            
         if not db_ok:
             return {"rows": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
@@ -2002,9 +2021,15 @@ def create_app() -> FastAPI:
             out.append(item)
         return {"rows": out}
 
-    @app.get("/charts/flow/sankey")
     async def charts_flow_sankey(window_minutes: int = 60, site: str | None = None, mode: str = "app_to_asn", include_names: int = 1, group_apps: str = "category") -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import FlowSummaryModel
+        
+        # Smart Mocking
+        if not has_real_data(FlowSummaryModel):
+            from .mock_data import mock_sankey_data
+            return mock_sankey_data(window_minutes)
+            
         if not db_ok:
             return {"nodes": [], "links": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
@@ -2051,6 +2076,13 @@ def create_app() -> FastAPI:
 
     @app.get("/charts/sites/map")
     async def charts_sites_map(window_minutes: int = 60) -> Dict[str, Any]:
+        from .db import SyntheticProbeModel
+        
+        # Smart Mocking
+        if not has_real_data(SyntheticProbeModel):
+            from .mock_data import mock_sites_map_data
+            return mock_sites_map_data()
+            
         # Load sites
         sites_cfg = os.getenv("SITES_CONFIG", os.path.join(os.getcwd(), "data", "sites.yaml"))
         try:
@@ -2190,9 +2222,15 @@ def create_app() -> FastAPI:
                 continue
         return {"sites": out, "links": out_links}
 
-    @app.get("/charts/bgp/sessions")
     async def charts_bgp_sessions(window_minutes: int = 60) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import RoutingStateModel
+        
+        # Smart Mocking
+        if not has_real_data(RoutingStateModel):
+            from .mock_data import mock_bgp_sessions_data
+            return mock_bgp_sessions_data()
+            
         if not db_ok:
             return {"rows": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
@@ -2225,9 +2263,15 @@ def create_app() -> FastAPI:
             rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
         return {"rows": [{"device": r[0], "up": int(r[1] or 0), "down": int(r[2] or 0)} for r in rows]}
 
-    @app.get("/charts/incidents/timeline")
     async def charts_incidents_timeline(window_minutes: int = 60) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import IncidentModel
+        
+        # Smart Mocking
+        if not has_real_data(IncidentModel):
+            from .mock_data import mock_incidents_timeline_data
+            return mock_incidents_timeline_data()
+            
         if not db_ok:
             return {"rows": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
