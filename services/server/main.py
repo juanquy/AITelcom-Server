@@ -1680,7 +1680,8 @@ def create_app() -> FastAPI:
         
         # Smart Mocking
         if not has_real_data(SandvineMetricModel):
-            return {"series": []}
+            from .mock_data import mock_latency_data
+            return mock_latency_data(window_minutes)
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
         if is_sqlite:
             q = text(
@@ -1715,9 +1716,15 @@ def create_app() -> FastAPI:
         p95 = [[r[0], float(r[2] or 0)] for r in rows]
         return {"series": [{"name": "p50", "data": p50}, {"name": "p95", "data": p95}]}
 
-    @app.get("/charts/interfaces/top")
     async def charts_interfaces_top(window_minutes: int = 60, limit: int = 10) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import InterfaceStatsModel
+        
+        # Smart Mocking
+        if not has_real_data(InterfaceStatsModel):
+            from .mock_data import mock_interfaces_top_data
+            return mock_interfaces_top_data(limit)
+            
         if not db_ok:
             return {"rows": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
@@ -1752,9 +1759,15 @@ def create_app() -> FastAPI:
             rows = c.execute(q, {"neg": neg, "mins": window_minutes, "limit": limit}).fetchall()
         return {"rows": [{"iface": r[0], "avg_bps": float(r[1] or 0)} for r in rows]}
 
-    @app.get("/charts/interfaces/errors_discards")
     async def charts_errors_discards(window_minutes: int = 60, limit: int = 10) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import InterfaceStatsModel
+        
+        # Smart Mocking
+        if not has_real_data(InterfaceStatsModel):
+            from .mock_data import mock_errors_discards_data
+            return mock_errors_discards_data(limit)
+            
         if not db_ok:
             return {"rows": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")
@@ -1789,9 +1802,15 @@ def create_app() -> FastAPI:
             rows = c.execute(q, {"neg": neg, "mins": window_minutes, "limit": limit}).fetchall()
         return {"rows": [{"iface": r[0], "err_disc": float(r[1] or 0)} for r in rows]}
 
-    @app.get("/charts/availability")
     async def charts_availability(window_minutes: int = 60) -> Dict[str, Any]:
         from sqlalchemy import text
+        from .db import SyntheticProbeModel
+        
+        # Smart Mocking
+        if not has_real_data(SyntheticProbeModel):
+            from .mock_data import mock_availability_data
+            return mock_availability_data()
+            
         if not db_ok:
             return {"rows": []}
         is_sqlite = os.getenv("DATABASE_URL", "sqlite").startswith("sqlite")

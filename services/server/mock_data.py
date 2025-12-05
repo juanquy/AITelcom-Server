@@ -304,3 +304,50 @@ def mock_bgp_sessions_data() -> Dict[str, Any]:
         rows.append({"device": dev, "up": up, "down": down})
         
     return {"rows": rows}
+
+
+def mock_interfaces_top_data(limit: int = 10) -> Dict[str, Any]:
+    """Generate mock top interfaces data"""
+    interfaces = [
+        "dallas-core-01 ge-0/0/0", "dallas-core-01 ge-0/0/1",
+        "austin-edge-01 ge-0/0/0", "austin-edge-01 ge-0/0/2",
+        "houston-agg-01 te-0/1/0", "houston-agg-01 te-0/1/1",
+        "sanantonio-edge-01 ge-0/0/0", "sanantonio-edge-01 ge-0/0/1"
+    ]
+    rows = []
+    for iface in interfaces:
+        # Random traffic between 100 Mbps and 8 Gbps
+        avg_bps = random.uniform(100_000_000, 8_000_000_000)
+        rows.append({"iface": iface, "avg_bps": avg_bps})
+    
+    rows.sort(key=lambda x: x["avg_bps"], reverse=True)
+    return {"rows": rows[:limit]}
+
+
+def mock_errors_discards_data(limit: int = 10) -> Dict[str, Any]:
+    """Generate mock errors and discards data"""
+    interfaces = [
+        "dallas-core-01 ge-0/0/5", "austin-edge-01 ge-0/0/3",
+        "houston-agg-01 ge-0/1/0", "tower5-ap-01 wlan0"
+    ]
+    rows = []
+    for iface in interfaces:
+        # Random errors/discards
+        err_disc = random.uniform(0.1, 50.0)
+        rows.append({"iface": iface, "err_disc": err_disc})
+    
+    rows.sort(key=lambda x: x["err_disc"], reverse=True)
+    return {"rows": rows[:limit]}
+
+
+def mock_availability_data() -> Dict[str, Any]:
+    """Generate mock availability data"""
+    targets = ["8.8.8.8", "1.1.1.1", "192.168.1.1", "10.0.0.1", "gateway"]
+    rows = []
+    for target in targets:
+        # Mostly 100%, some slightly less
+        up_pct = 100.0 if random.random() > 0.2 else random.uniform(98.0, 99.9)
+        rows.append({"target": target, "up_pct": up_pct})
+    
+    return {"rows": rows}
+
