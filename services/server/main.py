@@ -1653,12 +1653,17 @@ def create_app() -> FastAPI:
             WHERE ts >= datetime('now', :neg)
             GROUP BY severity
             ORDER BY COUNT(*) DESC
+            SELECT severity, COUNT(*)
+            FROM zabbix_events
+            WHERE ts >= datetime('now', :neg)
+            GROUP BY severity
+            ORDER BY COUNT(*) DESC
             """
         ) if os.getenv("DATABASE_URL", "sqlite").startswith("sqlite") else text(
             """
             SELECT severity, COUNT(*)
             FROM zabbix_events
-            WHERE ts >= now() - (:mins || ' minutes')::interval
+            WHERE ts >= NOW() + (:neg || ' minutes')::INTERVAL
             GROUP BY severity
             ORDER BY COUNT(*) DESC
             """
@@ -1670,6 +1675,51 @@ def create_app() -> FastAPI:
             rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
         data = {str(r[0]): int(r[1]) for r in rows}
         return {"bars": data}
+
+    @app.get("/charts/incidents/timeline")
+    async def charts_incidents_timeline(window_minutes: int = 720) -> Dict[str, Any]:
+        from sqlalchemy import text
+        from .db import IncidentModel
+        
+        # Smart Mocking
+        if not has_real_data(IncidentModel):
+            from .mock_data import mock_incidents_timeline_data
+            return mock_incidents_timeline_data()
+            
+        q = text(
+            """
+            SELECT site_id, window_start, window_end, severity
+            FROM incidents
+            WHERE window_start >= datetime('now', :neg)
+            ORDER BY window_start DESC
+            LIMIT 20
+            """
+        ) if os.getenv("DATABASE_URL", "sqlite").startswith("sqlite") else text(
+            """
+            SELECT site_id, window_start, window_end, severity
+            FROM incidents
+            WHERE window_start >= NOW() + (:neg || ' minutes')::INTERVAL
+            ORDER BY window_start DESC
+            LIMIT 20
+            """
+        )
+        
+        mins = -window_minutes
+        neg = f"{mins} minutes"
+        from .db import get_engine
+        with get_engine().connect() as c:
+            rows = c.execute(q, {"neg": neg, "mins": window_minutes}).fetchall()
+            
+        data = []
+        for r in rows:
+            data.append({
+                "site": r[0],
+                "start": r[1].isoformat() if r[1] else None,
+                "end": r[2].isoformat() if r[2] else None,
+                "severity": r[3]
+            })
+            
+        return {"rows": data}
 
     @app.get("/charts/latency")
     async def charts_latency(site: str | None = None, window_minutes: int = 60) -> Dict[str, Any]:
