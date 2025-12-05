@@ -23,6 +23,23 @@
     text-transform: uppercase;
     letter-spacing: 1px;
   }
+
+  .chart-container {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+  }
+
+  .scroll-container {
+    flex: 1;
+    overflow: auto;
+  }
+
+  .health-content {
+    font-size: 0.9rem;
+    color: #cbd5e1;
+    line-height: 1.8;
+  }
 </style>
 {% endblock %}
 
@@ -30,19 +47,19 @@
 <div class="grid">
   <div class="glass-panel panel">
     <h3>Health</h3>
-    <div id="ov_health" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
+    <div id="ov_health" class="health-content"></div>
   </div>
   <div class="glass-panel panel">
     <h3>Alarms (last 60m)</h3>
-    <div id="ov_alarms" style="flex:1; width:100%;"></div>
+    <div id="ov_alarms" class="chart-container"></div>
   </div>
   <div class="glass-panel panel">
     <h3>Traffic (last 60m)</h3>
-    <div id="ov_traffic" style="flex:1; width:100%;"></div>
+    <div id="ov_traffic" class="chart-container"></div>
   </div>
   <div class="glass-panel panel">
     <h3>Incidents (latest)</h3>
-    <div id="ov_inc" style="flex:1; overflow:auto;"></div>
+    <div id="ov_inc" class="scroll-container"></div>
   </div>
 </div>
 

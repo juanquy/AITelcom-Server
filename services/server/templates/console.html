@@ -27,6 +27,7 @@
 
   .panel {
     background: rgba(255, 255, 255, 0.03);
+    -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     border: 1px solid rgba(255, 255, 255, 0.05);
     border-radius: 12px;
@@ -54,6 +55,7 @@
 
   .chat-bar {
     background: rgba(15, 23, 42, 0.8);
+    -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
     border-top: 1px solid rgba(255, 255, 255, 0.1);
     padding: 16px 24px;
@@ -105,6 +107,7 @@
     color: #fff;
     box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
     font-size: 0.9rem;
+    -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, 0.1);
   }
@@ -122,9 +125,8 @@
 {% block content %}
 <div class="toast-container" id="toasts"></div>
 
-<div
-  style="padding: 8px 16px; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 0.8rem; color: #64748b; background: rgba(0,0,0,0.2);">
-  Signed in as <strong style="color: #94a3b8;">{{ auth_user or 'unknown' }}</strong> (role: {{ auth_role or ('admin' if
+<div class="user-info-bar">
+  Signed in as <strong class="text-highlight">{{ auth_user or 'unknown' }}</strong> (role: {{ auth_role or ('admin' if
   is_admin else 'user') }}, provider: {{ auth_provider or 'local' }})
 </div>
 
@@ -159,33 +161,33 @@
 <!-- Tab 1: Live Monitoring -->
 <div class="tab-content active" data-tab-content="monitoring">
   <div class="console-grid">
-    <div class="panel" style="grid-column: 1 / span 2;">
+    <div class="panel col-span-2">
       <h3>Aggregate Traffic (last 60m)</h3>
-      <div id="c_traffic" style="height:100%; width:100%;"></div>
+      <div id="c_traffic" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Active Alarms by Severity (last 60m)</h3>
-      <div id="c_alarms" style="height:100%; width:100%;"></div>
+      <div id="c_alarms" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Latency Percentiles (last 60m)</h3>
-      <div id="c_latency" style="height:100%; width:100%;"></div>
+      <div id="c_latency" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Top Interfaces by Avg bps (last 60m)</h3>
-      <div id="c_topif" style="height:100%; width:100%;"></div>
+      <div id="c_topif" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Interfaces: Errors+Discards (top 10)</h3>
-      <div id="c_errdisc" style="height:100%; width:100%;"></div>
+      <div id="c_errdisc" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Availability (Synthetic)</h3>
-      <div id="c_avail" style="height:100%; width:100%;"></div>
+      <div id="c_avail" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>BGP Sessions (up/down)</h3>
-      <div id="c_bgp" style="height:100%; width:100%;"></div>
+      <div id="c_bgp" class="chart-container"></div>
     </div>
     <!-- Incidents panel moved to Proactive Insights tab -->
   </div>
@@ -197,15 +199,15 @@
   <div class="console-grid">
     <div class="panel">
       <h3>Flow: Top Apps (last 60m)</h3>
-      <div id="c_topapps" style="height:100%; width:100%;"></div>
+      <div id="c_topapps" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Flow: Top ASNs (last 60m)</h3>
-      <div id="c_topasn" style="height:100%; width:100%;"></div>
+      <div id="c_topasn" class="chart-container"></div>
     </div>
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel col-span-2">
       <h3>Flow: Sankey (App → ASN)</h3>
-      <div id="c_sankey" style="height:100%; width:100%;"></div>
+      <div id="c_sankey" class="chart-container"></div>
     </div>
   </div>
 </div>
@@ -216,38 +218,36 @@
   <div class="console-grid">
     <div class="panel">
       <h3>Availability Heatmap (per site, last 24h)</h3>
-      <div id="c_heat" style="height:100%; width:100%;"></div>
+      <div id="c_heat" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Site Map</h3>
-      <div id="c_map" style="height:100%; width:100%;"></div>
+      <div id="c_map" class="chart-container"></div>
     </div>
-    <div class="panel" style="grid-column:1 / span 2; grid-row: span 2;">
+    <div class="panel col-span-2 row-span-2">
       <h3>Zabbix Charts</h3>
-      <div style="margin-bottom:12px; display:flex; gap:12px; align-items:flex-start;">
-        <div style="flex:1;">
-          <div style="margin-bottom:8px; display:flex; gap:8px; align-items:center;">
-            <input type="text" id="z_search" placeholder="Search items..."
-              style="flex:1; padding:6px 8px; font-size:13px;" />
-            <button onclick="selectAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Select
+      <div class="zabbix-controls">
+        <div class="flex-1">
+          <div class="zabbix-search-row">
+            <input type="text" id="z_search" placeholder="Search items..." class="zabbix-search-input" />
+            <button onclick="selectAllZabbix()" class="secondary zabbix-btn-sm">Select
               All</button>
-            <button onclick="clearAllZabbix()" class="secondary" style="padding:6px 12px; font-size:13px;">Clear
+            <button onclick="clearAllZabbix()" class="secondary zabbix-btn-sm">Clear
               All</button>
           </div>
-          <div id="z_items_container"
-            style="max-height:200px; overflow-y:auto; border:1px solid rgba(255,255,255,0.1); border-radius:4px; padding:8px; background:rgba(0,0,0,0.2);">
-            <div style="color:#94a3b8; font-size:13px; padding:8px;">Loading items...</div>
+          <div id="z_items_container" class="zabbix-items-list">
+            <div class="zabbix-loading-text">Loading items...</div>
           </div>
-          <div style="font-size:11px; color:#94a3b8; margin-top:6px;">
+          <div class="zabbix-count">
             <span id="z_selected_count">0</span> items selected
           </div>
         </div>
-        <div style="display:flex; flex-direction:column; gap:6px;">
+        <div class="zabbix-actions">
           <button id="z_load" onclick="loadZabbix()">Load Selected</button>
           <button id="z_test" onclick="testZabbixData()" class="secondary">Test Data</button>
         </div>
       </div>
-      <div id="c_zabbix" style="min-height:600px; width:100%;"></div>
+      <div id="c_zabbix" class="zabbix-chart-container"></div>
     </div>
   </div>
 </div>
@@ -256,27 +256,26 @@
 <!-- Tab 4: Agent & Actions -->
 <div class="tab-content" data-tab-content="agent">
   <div class="console-grid">
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel col-span-2">
       <h3>Agent Reply</h3>
       <div id="reply"></div>
-      <div style="margin-top:10px;"><button id="speak" class="secondary">🔊 Speak</button></div>
+      <div class="agent-speak-btn"><button id="speak-panel" class="secondary">🔊 Speak</button></div>
     </div>
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel col-span-2">
       <h3>Agent Timeline</h3>
-      <div id="timeline"
-        style="font-family: ui-monospace, monospace; white-space: pre-wrap; padding:6px 8px; color:#94a3b8; font-size:0.85rem;">
+      <div id="timeline" class="agent-timeline">
       </div>
     </div>
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel col-span-2">
       <h3>Pending Actions</h3>
-      <div id="actions_toolbar" style="margin-bottom:12px; display:flex; gap:8px;">
+      <div id="actions_toolbar" class="actions-toolbar">
         <button class="af secondary" data-status="all">All</button>
         <button class="af secondary" data-status="pending">Pending</button>
         <button class="af secondary" data-status="approved">Approved</button>
         <button class="af secondary" data-status="denied">Denied</button>
         <button class="af secondary" data-status="executed">Executed</button>
       </div>
-      <div id="actions" style="font-size:0.9rem; color:#cbd5e1;"></div>
+      <div id="actions" class="actions-list"></div>
     </div>
   </div>
 </div>
@@ -285,53 +284,53 @@
 <!-- Tab 5: Settings -->
 <div class="tab-content" data-tab-content="settings">
   <div class="console-grid">
-    <div class="panel" style="grid-row: span 3;">
+    <div class="panel row-span-3">
       <h3>Session & Preferences</h3>
-      <div style="font-size:0.9rem; color:#cbd5e1; line-height:1.6;">
+      <div class="settings-content">
         <div><strong>User:</strong> {{ auth_user or 'unknown' }}</div>
         <div><strong>Role:</strong> {{ auth_role or ('admin' if is_admin else 'user') }}</div>
         <div><strong>Provider:</strong> {{ auth_provider or 'local' }}</div>
-        <hr style="border-color: rgba(255,255,255,0.1);" />
+        <hr class="settings-divider" />
         <label><input type="checkbox" id="p_stream" /> Use WebSocket streaming</label>
         <label><input type="checkbox" id="p_tts" /> Enable TTS (server)</label>
         <label><input type="checkbox" id="p_btts" /> Use browser TTS (SpeechSynthesis)</label>
         <small>Preferences are saved locally in your browser.</small>
-        <hr style="border-color: rgba(255,255,255,0.1);" />
-        <div style="margin-bottom:6px;"><strong>Alerts</strong></div>
+        <hr class="settings-divider" />
+        <div class="settings-alerts-header"><strong>Alerts</strong></div>
         <label><input type="checkbox" id="p_mute" /> Mute all alerts</label>
         <label><input type="checkbox" id="p_ndb" /> Notify DB</label>
         <label><input type="checkbox" id="p_nstt" /> Notify STT</label>
         <label><input type="checkbox" id="p_ntts" /> Notify TTS</label>
         <label><input type="checkbox" id="p_nflow" /> Notify Flow</label>
         <small>Alerts show toasts and browser notifications on health changes.</small>
-        <hr style="border-color: rgba(255,255,255,0.1);" />
-        <div style="display:flex; justify-content:space-between; align-items:center;">
+        <hr class="settings-divider" />
+        <div class="settings-audio-header">
           <strong>Audio Devices</strong>
-          <button id="refresh_dev" class="secondary" style="padding:2px 8px; font-size:0.75rem;">Refresh /
+          <button id="refresh_dev" class="secondary settings-refresh-btn">Refresh /
             Perms</button>
         </div>
-        <div><strong>Input (Mic):</strong> <select id="mic_dev" style="margin-top:4px; width:100%;"></select></div>
-        <div><strong>Output (Speaker):</strong> <select id="spk_dev" style="margin-top:4px; width:100%;"></select>
+        <div><strong>Input (Mic):</strong> <select id="mic_dev" class="settings-select"></select></div>
+        <div><strong>Output (Speaker):</strong> <select id="spk_dev" class="settings-select"></select>
           <small>(requires Chrome over HTTPS)</small>
         </div>
-        <div style="margin-top:12px; display:flex; gap:8px;">
-          <input id="tts_text" placeholder="Test TTS text" style="flex:1;" value="Testing one two three" />
+        <div class="settings-tts-test">
+          <input id="tts_text" placeholder="Test TTS text" class="settings-tts-input" value="Testing one two three" />
           <button id="tts_test">Test TTS</button>
         </div>
       </div>
     </div>
     <div class="panel">
       <h3>Service Health</h3>
-      <div id="svc_health" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
+      <div id="svc_health" class="service-health-content"></div>
     </div>
     <div class="panel">
       <h3>LLM Metrics (last 60m)</h3>
-      <div id="llm_metrics" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;"></div>
+      <div id="llm_metrics" class="service-health-content"></div>
     </div>
     <div class="panel">
       <h3>Vendor Devices (Calix/Cambium)</h3>
-      <div id="vendor_devices" style="font-size:0.9rem; color:#cbd5e1; line-height:1.8;">
-        <div style="color:#94a3b8; font-size:13px;">Loading...</div>
+      <div id="vendor_devices" class="service-health-content">
+        <div class="vendor-loading">Loading...</div>
       </div>
     </div>
     <!-- Profile panel removed - redundant with /profile page -->
@@ -342,21 +341,21 @@
 <!-- Tab 6: Proactive Insights -->
 <div class="tab-content" data-tab-content="proactive">
   <div class="console-grid">
-    <div class="panel" style="grid-column:1 / span 2">
+    <div class="panel col-span-2">
       <h3>AI Detected Anomalies (Timeline)</h3>
-      <div id="c_anomalies" style="height:100%; width:100%;"></div>
+      <div id="c_anomalies" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Device Health (CPU/Mem/Temp)</h3>
-      <div id="c_device_health" style="height:100%; width:100%;"></div>
+      <div id="c_device_health" class="chart-container"></div>
     </div>
     <div class="panel">
       <h3>Optical Health (Rx/Tx Power)</h3>
-      <div id="c_optical_health" style="height:100%; width:100%;"></div>
+      <div id="c_optical_health" class="chart-container"></div>
     </div>
-    <div class="panel" style="grid-column: 1 / span 2;">
+    <div class="panel col-span-2">
       <h3>Correlated Incidents (AI + Zabbix)</h3>
-      <div id="c_inc" style="height:100%; overflow:auto;"></div>
+      <div id="c_inc" class="chart-container-scroll"></div>
     </div>
   </div>
 </div>
@@ -369,17 +368,16 @@
     <button id="chat-toggle-btn" class="chat-toggle">−</button>
   </div>
   <div id="chat-body" class="chat-body">
-    <div id="chat-reply"
-      style="flex:1; overflow-y:auto; padding:8px; font-size:0.9rem; color:#ffffff; margin-bottom:8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; min-height: 60px;">
+    <div id="chat-reply" class="chat-reply-area">
     </div>
-    <div style="display:flex; gap:4px; margin-bottom:8px;">
-      <button id="speak" class="secondary" style="flex:1;">🔊 Speak</button>
+    <div class="chat-controls-row">
+      <button id="speak-chat" class="secondary flex-1">🔊 Speak</button>
     </div>
-    <div style="display:flex; gap:4px;">
-      <input id="msg" placeholder="Ask the agent..." style="flex:1; padding: 10px;"
+    <div class="chat-input-row">
+      <input id="msg" placeholder="Ask the agent..." class="chat-input flex-1"
         onkeypress="if(event.key==='Enter') send()" />
-      <button onclick="send()" style="padding: 0 20px;">Send</button>
-      <button id="mic" class="secondary" style="padding: 0 15px;">🎙️</button>
+      <button onclick="send()" class="chat-send-btn">Send</button>
+      <button id="mic" class="secondary chat-mic-btn">🎙️</button>
     </div>
   </div>
 </div>
@@ -551,6 +549,217 @@
     height: auto !important;
     min-height: 0 !important;
     resize: none !important;
+  }
+
+  /* Refactored Utility Classes */
+  .user-info-bar {
+    padding: 8px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+    font-size: 0.8rem;
+    color: #64748b;
+    background: rgba(0, 0, 0, 0.2);
+  }
+
+  .text-highlight {
+    color: #94a3b8;
+  }
+
+  .flex-1 {
+    flex: 1;
+  }
+
+  .col-span-2 {
+    grid-column: 1 / span 2;
+  }
+
+  .row-span-2 {
+    grid-row: span 2;
+  }
+
+  .row-span-3 {
+    grid-row: span 3;
+  }
+
+  .chart-container {
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    /* Important for flex containers */
+  }
+
+  .chart-container-scroll {
+    height: 100%;
+    overflow: auto;
+  }
+
+  .zabbix-chart-container {
+    min-height: 600px;
+    width: 100%;
+  }
+
+  .zabbix-controls {
+    margin-bottom: 12px;
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+  }
+
+  .zabbix-search-row {
+    margin-bottom: 8px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .zabbix-search-input {
+    flex: 1;
+    padding: 6px 8px;
+    font-size: 13px;
+  }
+
+  .zabbix-btn-sm {
+    padding: 6px 12px;
+    font-size: 13px;
+  }
+
+  .zabbix-items-list {
+    max-height: 200px;
+    overflow-y: auto;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 4px;
+    padding: 8px;
+    background: rgba(0, 0, 0, 0.2);
+  }
+
+  .zabbix-loading-text {
+    color: #94a3b8;
+    font-size: 13px;
+    padding: 8px;
+  }
+
+  .zabbix-count {
+    font-size: 11px;
+    color: #94a3b8;
+    margin-top: 6px;
+  }
+
+  .zabbix-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .agent-speak-btn {
+    margin-top: 10px;
+  }
+
+  .agent-timeline {
+    font-family: ui-monospace, monospace;
+    white-space: pre-wrap;
+    padding: 6px 8px;
+    color: #94a3b8;
+    font-size: 0.85rem;
+  }
+
+  .actions-toolbar {
+    margin-bottom: 12px;
+    display: flex;
+    gap: 8px;
+  }
+
+  .actions-list {
+    font-size: 0.9rem;
+    color: #cbd5e1;
+  }
+
+  .settings-content {
+    font-size: 0.9rem;
+    color: #cbd5e1;
+    line-height: 1.6;
+  }
+
+  .settings-divider {
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .settings-alerts-header {
+    margin-bottom: 6px;
+  }
+
+  .settings-audio-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .settings-refresh-btn {
+    padding: 2px 8px;
+    font-size: 0.75rem;
+  }
+
+  .settings-select {
+    margin-top: 4px;
+    width: 100%;
+  }
+
+  .settings-tts-test {
+    margin-top: 12px;
+    display: flex;
+    gap: 8px;
+  }
+
+  .settings-tts-input {
+    flex: 1;
+  }
+
+  .service-health-content,
+  .llm-metrics-content,
+  .vendor-devices-content {
+    font-size: 0.9rem;
+    color: #cbd5e1;
+    line-height: 1.8;
+  }
+
+  .vendor-loading {
+    color: #94a3b8;
+    font-size: 13px;
+  }
+
+  .chat-reply-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    font-size: 0.9rem;
+    color: #ffffff;
+    margin-bottom: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 6px;
+    min-height: 60px;
+  }
+
+  .chat-controls-row {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+
+  .chat-input-row {
+    display: flex;
+    gap: 4px;
+  }
+
+  .chat-input {
+    flex: 1;
+    padding: 10px;
+  }
+
+  .chat-send-btn {
+    padding: 0 20px;
+  }
+
+  .chat-mic-btn {
+    padding: 0 15px;
   }
 </style>
 
@@ -1146,10 +1355,7 @@
   }
   // TTS Speak
   {
-    const btn = document.getElementById('speak');
-    btn.onclick = async (e) => {
-      e.preventDefault();
-      const text = document.getElementById('reply').textContent || '';
+    const speakText = async (text) => {
       if (!text) return;
       const useBrowser = localStorage.getItem('pref_browser_tts') === '1';
       if (useBrowser && 'speechSynthesis' in window) {
@@ -1170,6 +1376,22 @@
         audio.play();
       } catch (e) { console.error(e); }
     };
+
+    const btnPanel = document.getElementById('speak-panel');
+    if (btnPanel) {
+      btnPanel.onclick = (e) => {
+        e.preventDefault();
+        speakText(document.getElementById('reply').textContent || '');
+      };
+    }
+
+    const btnChat = document.getElementById('speak-chat');
+    if (btnChat) {
+      btnChat.onclick = (e) => {
+        e.preventDefault();
+        speakText(document.getElementById('chat-reply').textContent || '');
+      };
+    }
   }
   // Prefs init
   (function initPrefs() {

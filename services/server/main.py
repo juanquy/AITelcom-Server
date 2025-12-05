@@ -187,11 +187,9 @@ def create_app() -> FastAPI:
     def healthz() -> Dict[str, str]:
         return {"status": "ok"}
 
-    @app.get("/", response_class=HTMLResponse)
-    async def overview_root(request: Request) -> HTMLResponse:
-        from fastapi.templating import Jinja2Templates
-        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
-        return templates.TemplateResponse("overview.html", {"request": request, "is_admin": is_admin(request)})
+    @app.get("/", response_class=RedirectResponse)
+    async def overview_root(request: Request) -> RedirectResponse:
+        return RedirectResponse(url="/login", status_code=302)
 
     @app.get("/overview", response_class=HTMLResponse)
     async def overview_page(request: Request) -> HTMLResponse:
