@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block head %}
+<style>
+    .url-form input {
+        max-width: 100%;
+    }
+
+    .snippet-col {
+        max-width: 400px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid">
+    <div class="row mb-4">
+        <div class="col">
+            <h1 class="display-6">Knowledge Base</h1>
+            <p class="text-muted">Manage external documentation and indices for the AI Agent.</p>
+        </div>
+    </div>
+
+    {% if request.query_params.get('success') %}
+    <div class="alert alert-success alert-dismissible fade show" role="alert">
+        {{ request.query_params.get('success') }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+
+    {% if request.query_params.get('error') %}
+    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+        {{ request.query_params.get('error') }}
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endif %}
+
+    <div class="row">
+        <!-- Left Column: Ingest & Test -->
+        <div class="col-md-4 mb-4">
+            <!-- Ingest URL -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-transparent border-bottom-0 pt-3">
+                    <h5 class="card-title mb-0">Ingest URL</h5>
+                </div>
+                <div class="card-body">
+                    <form method="post" action="/api/rag/ingest/url">
+                        <div class="mb-3">
+                            <label class="form-label small text-muted text-uppercase fw-bold">Document URL</label>
+                            <input type="url" class="form-control" name="url" required
+                                placeholder="https://docs.vendor.com/manual...">
+                            <div class="form-text">Web pages will be scraped, cleaned, and chunked.</div>
+                        </div>
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary">Ingest Page</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Test Search -->
+            <div class="card shadow-sm">
+                <div class="card-header bg-transparent border-bottom-0 pt-3">
+                    <h5 class="card-title mb-0">Test Semantic Search</h5>
+                </div>
+                <div class="card-body">
+                    <form id="search-form">
+                        <div class="mb-3">
+                            <label class="form-label small text-muted text-uppercase fw-bold">Query</label>
+                            <input type="text" class="form-control" id="search-query" required
+                                placeholder="e.g., How to configure BGP?">
+                        </div>
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-outline-primary">Search</button>
+                        </div>
+                    </form>
+                    <div id="search-results" class="mt-3"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Documents List -->
+        <div class="col-md-8">
+            <div class="card shadow-sm">
+                <div
+                    class="card-header bg-transparent border-bottom-0 pt-3 d-flex justify-content-between align-items-center">
+                    <h5 class="card-title mb-0">Indexed Documents</h5>
+                    <span class="badge bg-secondary">{{ documents.get('documents', [])|length }} chunks</span>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>ID</th>
+                                    <th>Source</th>
+                                    <th>Snippet</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% set docs = documents.get('documents', []) %}
+                                {% set metas = documents.get('metadatas', []) %}
+                                {% set ids = documents.get('ids', []) %}
+
+                                {% for i in range(docs|length) %}
+                                <tr>
+                                    <td><span class="text-muted small">{{ ids[i][:8] }}...</span></td>
+                                    <td>
+                                        <div class="small fw-bold">{{ metas[i].get('source', 'Unknown') }}</div>
+                                    </td>
+                                    <td>
+                                        <div class="text-muted small text-truncate snippet-col">
+                                            {{ docs[i] }}
+                                        </div>
+                                    </td>
+                                    <td class="text-end">
+                                        <form method="post" action="/api/rag/documents/delete" class="d-inline">
+                                            <input type="hidden" name="doc_id" value="{{ ids[i] }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-danger"
+                                                title="Delete document" onclick="return confirm('Delete this chunk?');">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+
+                                {% if docs|length == 0 %}
+                                <tr>
+                                    <td colspan="4" class="text-center py-4 text-muted">No documents indexed yet.</td>
+                                </tr>
+                                {% endif %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.getElementById('search-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const q = document.getElementById('search-query').value;
+        const resDiv = document.getElementById('search-results');
+        resDiv.innerHTML = '<div class="text-center"><div class="spinner-border spinner-border-sm"></div> Searching...</div>';
+
+        try {
+            const formData = new FormData();
+            formData.append('q', q);
+            const resp = await fetch('/api/rag/search', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await resp.json();
+
+            if (!data.documents || data.documents.length === 0) {
+                resDiv.innerHTML = '<div class="alert alert-warning">No results found.</div>';
+                return;
+            }
+
+            let html = '<div class="list-group list-group-flush">';
+            const docs = data.documents[0];
+            const metas = data.metadatas[0];
+            const dists = data.distances ? data.distances[0] : [];
+
+            for (let i = 0; i < docs.length; i++) {
+                html += `
+                <div class="list-group-item bg-transparent">
+                    <div class="d-flex w-100 justify-content-between">
+                        <small class="fw-bold text-primary">${metas[i].source || 'Unknown'}</small>
+                        <small class="text-muted">Dist: ${dists[i] ? dists[i].toFixed(4) : '-'}</small>
+                    </div>
+                    <p class="mb-1 small">${docs[i]}</p>
+                </div>
+            `;
+            }
+            html += '</div>';
+            resDiv.innerHTML = html;
+
+        } catch (err) {
+            resDiv.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
+        }
+    });
+</script>
+{% endblock %}

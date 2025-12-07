@@ -22,4 +22,9 @@ pytest==8.3.2
 pytest-asyncio==0.23.8
 bcrypt==4.2.1
 pysnmp>=4.4.12
+chromadb==0.5.5
+sentence-transformers==3.0.1
+beautifulsoup4==4.12.3
+pypdf==4.3.1
+requests==2.32.3
 

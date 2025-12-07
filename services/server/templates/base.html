@@ -315,6 +315,8 @@
             <a href="/ui" {% if request.url.path.startswith('/ui') %}class="active" {% endif %}>Settings</a>
             <a href="/admin/users" {% if request.url.path.startswith('/admin/users') %}class="active" {% endif %}>Admin
                 Users</a>
+            <a href="/admin/knowledge-base" {% if request.url.path.startswith('/admin/knowledge-base') %}class="active"
+                {% endif %}>Knowledge Base</a>
             {% endif %}
             <a href="/logout">Logout</a>
         </nav>

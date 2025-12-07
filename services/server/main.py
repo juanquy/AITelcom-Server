@@ -40,7 +40,9 @@ from .metrics import (
 from .auth import login_user, logout_user, require_admin, is_admin, check_login_backoff, record_login_failure, record_login_success
 from .db import create_user, update_user, delete_user, list_users
 from .agent.tools import build_registry
+from .agent.tools import build_registry
 from .agent.orchestrator import AgentOrchestrator
+from .rag.service import RagService
 import yaml
 
 
@@ -362,6 +364,9 @@ def create_app() -> FastAPI:
     async def metrics():
         return await metrics_endpoint()
 
+    # RAG Service
+    rag_service = RagService()
+
     # Agent orchestrator + tools
     registry = build_registry({
         "net_tools": net_tools,
@@ -632,6 +637,40 @@ def create_app() -> FastAPI:
         require_admin(request)
         update_user(user_id, role=role)
         return RedirectResponse(url="/admin/users", status_code=303)
+
+    # --- RAG / Knowledge Base ---
+
+    @app.get("/admin/knowledge-base", response_class=HTMLResponse)
+    async def admin_knowledge_base_page(request: Request) -> HTMLResponse:
+        require_admin(request)
+        from fastapi.templating import Jinja2Templates
+        templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
+        documents = rag_service.list_documents()
+        return templates.TemplateResponse("admin_knowledge_base.html", {
+            "request": request,
+            "is_admin": is_admin(request),
+            "documents": documents
+        })
+
+    @app.post("/api/rag/ingest/url")
+    async def rag_ingest_url(request: Request, url: str = Form(...)) -> RedirectResponse:
+        require_admin(request)
+        try:
+            rag_service.ingest_url(url)
+            return RedirectResponse(url="/admin/knowledge-base?success=Ingested URL", status_code=303)
+        except Exception as e:
+            return RedirectResponse(url=f"/admin/knowledge-base?error={str(e)}", status_code=303)
+
+    @app.post("/api/rag/search")
+    async def rag_search(request: Request, q: str = Form(...)) -> Dict[str, Any]:
+        require_admin(request)
+        return rag_service.search(q)
+    
+    @app.post("/api/rag/documents/delete")
+    async def rag_delete_document(request: Request, doc_id: str = Form(...)) -> RedirectResponse:
+        require_admin(request)
+        rag_service.delete_document(doc_id)
+        return RedirectResponse(url="/admin/knowledge-base", status_code=303)
 
     # --- Entra ID (OIDC) ---
     def _oauth():
