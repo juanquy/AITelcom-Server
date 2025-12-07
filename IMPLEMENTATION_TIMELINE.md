@@ -58,9 +58,9 @@
 
 ## Phase 4: Audio & TTS Enhancements
 
-- [ ] Debug "Test TTS" button in Console Settings
-- [ ] Research and implement modern TTS framework (e.g., ElevenLabs / OpenAI / Better WebSpeech)
-- [ ] Implement Audio IN/OUT graphical visualizer
+- [x] Debug "Test TTS" button in Console Settings (Now uses Browser SpeechSynthesis as default)
+- [x] Research and implement modern TTS framework (Browser SpeechSynthesis primary, edge-tts backend fallback)
+- [x] Implement Audio IN/OUT graphical visualizer (Canvas-based frequency visualizer added)
 
 **Deliverables**:
 

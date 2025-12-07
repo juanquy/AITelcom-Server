@@ -316,6 +316,12 @@
         <div class="settings-tts-test">
           <input id="tts_text" placeholder="Test TTS text" class="settings-tts-input" value="Testing one two three" />
           <button id="tts_test">Test TTS</button>
+          <span id="tts_status" class="tts-status"></span>
+        </div>
+        <div class="audio-visualizer-section">
+          <strong>Audio Visualizer:</strong>
+          <canvas id="audio_visualizer" width="280" height="60" class="audio-visualizer-canvas"></canvas>
+          <small class="audio-visualizer-hint">Shows audio output when TTS plays.</small>
         </div>
       </div>
     </div>
@@ -710,6 +716,27 @@
 
   .settings-tts-input {
     flex: 1;
+  }
+
+  .tts-status {
+    margin-left: 8px;
+    font-size: 0.85em;
+    color: var(--text-muted);
+  }
+
+  .audio-visualizer-section {
+    margin-top: 12px;
+  }
+
+  .audio-visualizer-canvas {
+    display: block;
+    margin-top: 8px;
+    background: rgba(0, 0, 0, 0.3);
+    border-radius: 8px;
+  }
+
+  .audio-visualizer-hint {
+    color: var(--text-muted);
   }
 
   .service-health-content,
@@ -1487,22 +1514,151 @@
     if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) refreshDevices(false);
     // Test TTS button
     const tbtn = document.getElementById('tts_test');
+    const ttsStatus = document.getElementById('tts_status');
+    const visualizerCanvas = document.getElementById('audio_visualizer');
+    let audioContext = null;
+    let analyser = null;
+    let animationId = null;
+
+    function drawVisualizer(analyserNode) {
+      if (!visualizerCanvas) return;
+      const ctx = visualizerCanvas.getContext('2d');
+      const width = visualizerCanvas.width;
+      const height = visualizerCanvas.height;
+      const bufferLength = analyserNode.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      function draw() {
+        animationId = requestAnimationFrame(draw);
+        analyserNode.getByteFrequencyData(dataArray);
+
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.fillRect(0, 0, width, height);
+
+        const barWidth = (width / bufferLength) * 2.5;
+        let x = 0;
+
+        for (let i = 0; i < bufferLength; i++) {
+          const barHeight = (dataArray[i] / 255) * height;
+          const hue = (i / bufferLength) * 120 + 180; // Cyan to green gradient
+          ctx.fillStyle = `hsl(${hue}, 80%, 50%)`;
+          ctx.fillRect(x, height - barHeight, barWidth, barHeight);
+          x += barWidth + 1;
+        }
+      }
+      draw();
+    }
+
+    function stopVisualizer() {
+      if (animationId) {
+        cancelAnimationFrame(animationId);
+        animationId = null;
+      }
+      if (visualizerCanvas) {
+        const ctx = visualizerCanvas.getContext('2d');
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        ctx.fillRect(0, 0, visualizerCanvas.width, visualizerCanvas.height);
+      }
+    }
+
     tbtn.onclick = async (e) => {
       e.preventDefault();
       const text = (document.getElementById('tts_text').value || '').trim();
-      if (!text) return;
-      const useBrowser = localStorage.getItem('pref_browser_tts') === '1';
-      if (useBrowser && 'speechSynthesis' in window) { const ut = new SpeechSynthesisUtterance(text); speechSynthesis.speak(ut); return; }
-      const useTts = localStorage.getItem('pref_tts') !== '0';
-      if (!useTts) return;
+      if (!text) {
+        ttsStatus.textContent = '⚠️ Enter some text';
+        return;
+      }
+
+      ttsStatus.textContent = '🔊 Speaking...';
+
+      // Always try browser TTS first (most reliable, works offline)
+      if ('speechSynthesis' in window) {
+        try {
+          const ut = new SpeechSynthesisUtterance(text);
+          ut.onend = () => {
+            ttsStatus.textContent = '✅ Done';
+            stopVisualizer();
+          };
+          ut.onerror = (err) => {
+            ttsStatus.textContent = '❌ Browser TTS error';
+            stopVisualizer();
+          };
+          speechSynthesis.speak(ut);
+
+          // Simulate visualizer for browser TTS (no real audio stream access)
+          if (visualizerCanvas) {
+            const ctx = visualizerCanvas.getContext('2d');
+            let frame = 0;
+            function fakeVisualize() {
+              if (speechSynthesis.speaking) {
+                animationId = requestAnimationFrame(fakeVisualize);
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+                ctx.fillRect(0, 0, visualizerCanvas.width, visualizerCanvas.height);
+
+                for (let i = 0; i < 20; i++) {
+                  const barHeight = Math.sin(frame * 0.1 + i * 0.5) * 20 + 25;
+                  const hue = (i / 20) * 120 + 180;
+                  ctx.fillStyle = `hsl(${hue}, 80%, 50%)`;
+                  ctx.fillRect(i * 14 + 2, 60 - barHeight, 12, barHeight);
+                }
+                frame++;
+              } else {
+                stopVisualizer();
+              }
+            }
+            fakeVisualize();
+          }
+          return;
+        } catch (err) {
+          console.error('Browser TTS failed:', err);
+        }
+      }
+
+      // Fallback: Try server TTS
       try {
-        const r = await fetch('/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-        if (!r.ok) return;
-        const blob = await r.blob(); const url = URL.createObjectURL(blob);
-        const audio = new Audio(url); const spk = localStorage.getItem('pref_speaker_id');
-        if (spk && typeof audio.setSinkId === 'function') { try { await audio.setSinkId(spk); } catch (e) { } }
+        const r = await fetch('/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text })
+        });
+        if (!r.ok) {
+          const errData = await r.json().catch(() => ({}));
+          ttsStatus.textContent = `❌ ${errData.detail || 'Server TTS failed'}`;
+          return;
+        }
+        const blob = await r.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        const spk = localStorage.getItem('pref_speaker_id');
+        if (spk && typeof audio.setSinkId === 'function') {
+          try { await audio.setSinkId(spk); } catch (e) { }
+        }
+
+        // Connect to visualizer
+        if (!audioContext) {
+          audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        const source = audioContext.createMediaElementSource(audio);
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        analyser.connect(audioContext.destination);
+
+        audio.onended = () => {
+          ttsStatus.textContent = '✅ Done';
+          stopVisualizer();
+        };
+        audio.onerror = () => {
+          ttsStatus.textContent = '❌ Audio playback error';
+          stopVisualizer();
+        };
+
+        drawVisualizer(analyser);
         audio.play();
-      } catch (e) { console.error(e); }
+      } catch (e) {
+        console.error(e);
+        ttsStatus.textContent = '❌ TTS error';
+      }
     };
   })();
   // Load all charts on page load
