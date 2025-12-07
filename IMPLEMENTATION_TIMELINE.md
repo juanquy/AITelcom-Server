@@ -37,6 +37,7 @@
 - [x] Build embedding service (Created `services/server/rag/embeddings.py`)
 - [x] Create admin UI for document upload (`/admin/knowledge-base`) (Verified)
 - [x] Test with sample runbooks (Verified with example.com)
+- [x] Ingest preliminary documentation (Cisco, Juniper, MikroTik, Calix, Fiber/GPON)
 
 **Deliverables**:
 
