@@ -32,11 +32,11 @@
 
 **Tasks**:
 
-- [x] Install ChromaDB or FAISS (Dependencies added)
+- [x] Install ChromaDB or FAISS (Used SimpleVectorDB/Numpy due to compat issues)
 - [x] Create document ingestion API (Created `services/server/rag/ingestion.py` & API endpoints)
 - [x] Build embedding service (Created `services/server/rag/embeddings.py`)
-- [/] Create admin UI for document upload (`/admin/knowledge-base`) (Created, verifying)
-- [ ] Test with sample runbooks
+- [x] Create admin UI for document upload (`/admin/knowledge-base`) (Verified)
+- [x] Test with sample runbooks (Verified with example.com)
 
 **Deliverables**:
 
