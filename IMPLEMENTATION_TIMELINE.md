@@ -56,6 +56,12 @@
 - [ ] Implement citation tracking
 - [ ] Add "Sources Used" display in WebUI
 
+## Phase 4: Audio & TTS Enhancements
+
+- [ ] Debug "Test TTS" button in Console Settings
+- [ ] Research and implement modern TTS framework (e.g., ElevenLabs / OpenAI / Better WebSpeech)
+- [ ] Implement Audio IN/OUT graphical visualizer
+
 **Deliverables**:
 
 - AI retrieves relevant docs for each query

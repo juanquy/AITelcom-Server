@@ -1255,14 +1255,51 @@ def create_app() -> FastAPI:
     @app.post("/tts")
     async def tts_endpoint(payload: Dict[str, Any]) -> Response:
         tts_url = getattr(settings, 'tts_base_url', None) or os.getenv("TTS_BASE_URL")
-        if not tts_url:
-            raise HTTPException(status_code=501, detail="TTS not configured")
-        import httpx
-        tts_endpoint = tts_url.rstrip("/") + "/tts"
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            resp = await client.post(tts_endpoint, json=payload)
-            resp.raise_for_status()
-            return Response(content=resp.content, media_type=resp.headers.get("content-type", "audio/wav"))
+        
+        # 1. Use configured external TTS (e.g., custom piper/coqui container)
+        if tts_url:
+            import httpx
+            tts_endpoint = tts_url.rstrip("/") + "/tts"
+            async with httpx.AsyncClient(timeout=60.0) as client:
+                resp = await client.post(tts_endpoint, json=payload)
+                resp.raise_for_status()
+                return Response(content=resp.content, media_type=resp.headers.get("content-type", "audio/wav"))
+
+        # 2. Fallback to Edge TTS (High quality, free, no auth required)
+        try:
+            import edge_tts
+            import tempfile
+            
+            text = payload.get("text", "")
+            if not text:
+                raise HTTPException(status_code=400, detail="No text provided")
+                
+            # Voices: en-US-AriaNeural, en-US-GuyNeural, en-US-ChristopherNeural, en-US-EricNeural
+            voice = payload.get("voice", "en-US-AriaNeural") 
+            communicate = edge_tts.Communicate(text, voice)
+            
+            # Save to temporary file then read back
+            # (edge-tts doesn't support direct bytes stream easily yet)
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".mp3") as tmp:
+                tmp_path = tmp.name
+                
+            await communicate.save(tmp_path)
+            
+            with open(tmp_path, "rb") as f:
+                data = f.read()
+                
+            try:
+                os.unlink(tmp_path)
+            except:
+                pass
+                
+            return Response(content=data, media_type="audio/mpeg")
+            
+        except ImportError:
+            raise HTTPException(status_code=501, detail="TTS not configured and edge-tts not installed")
+        except Exception as e:
+            print(f"TTS Error: {e}")
+            raise HTTPException(status_code=500, detail=str(e))
 
     # --- Minimal Web UI for settings ---
     @app.get("/ui", response_class=HTMLResponse)
