@@ -37,7 +37,7 @@ from .metrics import (
     correlation_incidents_total,
     correlation_duration_seconds,
 )
-from .auth import login_user, logout_user, require_admin, is_admin, check_login_backoff, record_login_failure, record_login_success
+from .auth import login_user, logout_user, require_admin, require_auth, is_admin, check_login_backoff, record_login_failure, record_login_success
 from .db import create_user, update_user, delete_user, list_users
 from .agent.tools import build_registry
 from .agent.tools import build_registry
@@ -195,6 +195,10 @@ def create_app() -> FastAPI:
 
     @app.get("/overview", response_class=HTMLResponse)
     async def overview_page(request: Request) -> HTMLResponse:
+        # Require authentication - redirect to login if not logged in
+        if not request.session.get("auth_user"):
+            return RedirectResponse(url="/login", status_code=302)
+        
         from fastapi.templating import Jinja2Templates
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))
         return templates.TemplateResponse("overview.html", {"request": request, "is_admin": is_admin(request)})
@@ -661,6 +665,34 @@ def create_app() -> FastAPI:
         except Exception as e:
             return RedirectResponse(url=f"/admin/knowledge-base?error={str(e)}", status_code=303)
 
+    @app.post("/api/rag/ingest/file")
+    async def rag_ingest_file(request: Request, file: Any = None) -> RedirectResponse:
+        from fastapi import UploadFile, File as FastAPIFile
+        require_admin(request)
+        try:
+            # Get file from form
+            form = await request.form()
+            uploaded_file = form.get("file")
+            if not uploaded_file:
+                return RedirectResponse(url="/admin/knowledge-base?error=No file uploaded", status_code=303)
+            
+            filename = uploaded_file.filename
+            content = await uploaded_file.read()
+            
+            if not content:
+                return RedirectResponse(url="/admin/knowledge-base?error=Empty file", status_code=303)
+            
+            result = rag_service.ingest_file(content, filename)
+            if result.get("status") == "success":
+                chunks = result.get("chunks_added", 0)
+                return RedirectResponse(url=f"/admin/knowledge-base?success=Ingested {filename} ({chunks} chunks)", status_code=303)
+            else:
+                return RedirectResponse(url=f"/admin/knowledge-base?error={result.get('reason', 'Failed to ingest')}", status_code=303)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            return RedirectResponse(url=f"/admin/knowledge-base?error={str(e)}", status_code=303)
+
     @app.post("/api/rag/search")
     async def rag_search(request: Request, q: str = Form(...)) -> Dict[str, Any]:
         require_admin(request)
@@ -787,6 +819,10 @@ def create_app() -> FastAPI:
 
     @app.get("/console", response_class=HTMLResponse)
     async def console(request: Request) -> HTMLResponse:
+        # Require authentication - redirect to login if not logged in
+        if not request.session.get("auth_user"):
+            return RedirectResponse(url="/login", status_code=302)
+        
         from fastapi.templating import Jinja2Templates
 
         templates = Jinja2Templates(directory=os.path.join(os.path.dirname(__file__), "templates"))

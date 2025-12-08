@@ -3,10 +3,56 @@ from bs4 import BeautifulSoup
 from typing import List, Dict, Any
 import uuid
 import re
+import io
 
 class IngestionService:
     def __init__(self):
         pass
+
+    def parse_file(self, file_content: bytes, filename: str) -> str:
+        """Parse file content based on file extension and return text."""
+        filename_lower = filename.lower()
+        
+        if filename_lower.endswith('.txt'):
+            # Plain text file
+            try:
+                return file_content.decode('utf-8')
+            except UnicodeDecodeError:
+                return file_content.decode('latin-1')
+        
+        elif filename_lower.endswith('.pdf'):
+            # PDF file using pypdf
+            try:
+                from pypdf import PdfReader
+                reader = PdfReader(io.BytesIO(file_content))
+                text_parts = []
+                for page in reader.pages:
+                    page_text = page.extract_text()
+                    if page_text:
+                        text_parts.append(page_text)
+                return '\n\n'.join(text_parts)
+            except Exception as e:
+                raise Exception(f"Failed to parse PDF: {str(e)}")
+        
+        elif filename_lower.endswith('.docx'):
+            # Word document using python-docx
+            try:
+                from docx import Document
+                doc = Document(io.BytesIO(file_content))
+                text_parts = []
+                for paragraph in doc.paragraphs:
+                    if paragraph.text.strip():
+                        text_parts.append(paragraph.text)
+                return '\n\n'.join(text_parts)
+            except Exception as e:
+                raise Exception(f"Failed to parse Word document: {str(e)}")
+        
+        elif filename_lower.endswith('.doc'):
+            # Old Word format - try textract or fall back to error
+            raise Exception("Legacy .doc format not supported. Please convert to .docx")
+        
+        else:
+            raise Exception(f"Unsupported file type: {filename}. Supported: .txt, .pdf, .docx")
 
     def fetch_url(self, url: str) -> str:
         """Fetch content from a URL and return cleaned text."""

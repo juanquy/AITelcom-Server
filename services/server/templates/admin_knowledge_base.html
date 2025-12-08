@@ -58,6 +58,25 @@
                 </div>
             </div>
 
+            <!-- Upload Document -->
+            <div class="card shadow-sm mb-4">
+                <div class="card-header bg-transparent border-bottom-0 pt-3">
+                    <h5 class="card-title mb-0">Upload Document</h5>
+                </div>
+                <div class="card-body">
+                    <form method="post" action="/api/rag/ingest/file" enctype="multipart/form-data">
+                        <div class="mb-3">
+                            <label class="form-label small text-muted text-uppercase fw-bold">Select File</label>
+                            <input type="file" class="form-control" name="file" required accept=".pdf,.txt,.docx">
+                            <div class="form-text">Supported formats: PDF, TXT, Word (.docx)</div>
+                        </div>
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-primary">Upload & Ingest</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
             <!-- Test Search -->
             <div class="card shadow-sm">
                 <div class="card-header bg-transparent border-bottom-0 pt-3">

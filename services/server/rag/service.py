@@ -46,6 +46,30 @@ class RagService:
         self.vector_db.add_documents(ids, documents, metadatas, embeddings)
         return {"status": "success", "chunks_added": len(docs), "source": source}
 
+    def ingest_file(self, file_content: bytes, filename: str) -> Dict[str, Any]:
+        """Ingest a file (PDF, TXT, DOCX)."""
+        # Parse file content to text
+        text = self.ingestion_service.parse_file(file_content, filename)
+        
+        if not text or not text.strip():
+            return {"status": "skipped", "reason": "empty content after parsing"}
+        
+        # Use filename as source
+        docs = self.ingestion_service.process_document(text, source=filename, metadata={"filename": filename})
+        
+        texts = [d["text"] for d in docs]
+        if not texts:
+            return {"status": "skipped", "reason": "no chunks after processing"}
+            
+        embeddings = self.embedding_service.embed_batch(texts)
+        
+        ids = [d["id"] for d in docs]
+        documents = [d["text"] for d in docs]
+        metadatas = [d["metadata"] for d in docs]
+        
+        self.vector_db.add_documents(ids, documents, metadatas, embeddings)
+        return {"status": "success", "chunks_added": len(docs), "filename": filename}
+
     def search(self, query: str, k: int = 5) -> Dict[str, Any]:
         """Search for relevant documents."""
         embedding = self.embedding_service.embed_text(query)

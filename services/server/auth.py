@@ -55,6 +55,14 @@ def require_admin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Admin privileges required")
 
 
+def require_auth(request: Request) -> None:
+    """Require user to be authenticated. Raises 401 if not logged in."""
+    user = request.session.get("auth_user")
+    if not user:
+        from fastapi.responses import RedirectResponse
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+
 def is_admin(request: Request) -> bool:
     return request.session.get("auth_role") == "admin"
 
