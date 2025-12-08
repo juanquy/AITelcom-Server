@@ -372,7 +372,7 @@ def create_app() -> FastAPI:
         "net_tools": net_tools,
         "db": {"engine": lambda: __import__(__name__.rsplit(".",1)[0] + ".db", fromlist=["get_engine"]).db.get_engine(), "is_sqlite": lambda: (os.getenv("DATABASE_URL", "sqlite").startswith("sqlite"))},
     })
-    agent = AgentOrchestrator(llm_client=llm, tools_registry=registry)
+    agent = AgentOrchestrator(llm_client=llm, tools_registry=registry, rag_service=rag_service)
 
     @app.post("/chat")
     async def chat(req: ChatRequest) -> Dict[str, Any]:

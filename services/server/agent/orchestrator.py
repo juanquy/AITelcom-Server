@@ -1,19 +1,56 @@
 from __future__ import annotations
 
 import json
-from typing import Any, AsyncGenerator, Dict, List
+from typing import Any, AsyncGenerator, Dict, List, Optional, Tuple
 import os
 from sqlalchemy import text
 
 
 class AgentOrchestrator:
-    def __init__(self, llm_client, tools_registry: Dict[str, Any], context_providers: Dict[str, Any] | None = None):
+    def __init__(self, llm_client, tools_registry: Dict[str, Any], context_providers: Dict[str, Any] | None = None, rag_service=None):
         self.llm = llm_client
         self.tools = tools_registry
         self.ctx = context_providers or {}
         self._ctx_runtime: Dict[str, Any] | None = None
+        self.rag_service = rag_service
+        self._last_sources: List[Dict[str, Any]] = []  # Track sources for last query
 
-    def build_system_prompt(self) -> str:
+    def _get_rag_context(self, query: str, k: int = 3) -> Tuple[str, List[Dict[str, Any]]]:
+        """Query RAG for relevant documents and return context + sources."""
+        if not self.rag_service:
+            return "", []
+        try:
+            results = self.rag_service.search(query, k=k)
+            documents = results.get("documents", [[]])[0]
+            metadatas = results.get("metadatas", [[]])[0]
+            distances = results.get("distances", [[]])[0]
+            
+            # Filter by relevance threshold (distance < 0.5 means similarity > 0.5)
+            relevant_docs = []
+            sources = []
+            for doc, meta, dist in zip(documents, metadatas, distances):
+                if dist < 0.5:  # Only include relevant docs
+                    relevant_docs.append(doc)
+                    sources.append({
+                        "title": meta.get("source", "Unknown Document"),
+                        "chunk": meta.get("chunk_id", 0),
+                        "relevance": round((1 - dist) * 100, 1)
+                    })
+            
+            # Format context for prompt
+            context = ""
+            if relevant_docs:
+                context = "**Relevant Documentation from Knowledge Base:**\n\n"
+                for i, doc in enumerate(relevant_docs[:3]):
+                    context += f"[Doc {i+1}]: {doc[:500]}...\n\n" if len(doc) > 500 else f"[Doc {i+1}]: {doc}\n\n"
+            
+            return context, sources[:3]
+        except Exception as e:
+            print(f"RAG context error: {e}")
+            return "", []
+
+
+    def build_system_prompt(self, rag_context: str = "") -> str:
         tool_list = []
         for t in self.tools.values():
             tool_list.append(f"- {t.name}: {t.description} Params: {json.dumps(t.parameters)}")
@@ -25,6 +62,11 @@ class AgentOrchestrator:
             isp_knowledge = get_isp_prompts()
         except ImportError:
             isp_knowledge = ""
+        
+        # Include RAG context if available
+        rag_section = ""
+        if rag_context:
+            rag_section = f"\n**Retrieved Documentation:**\n{rag_context}\nUse the above documentation to inform your response. Cite [Doc N] when referencing specific information.\n"
         
         return (
             "You are a friendly and knowledgeable Network Operations Expert for a fiber optic and wireless ISP. "
@@ -55,6 +97,7 @@ class AgentOrchestrator:
             "- For critical outages: recommend immediate escalation\n"
             "\n"
             f"**Current Network Context:**\n{context}\n\n"
+            f"{rag_section}"
             "**Available Tools:**\n" + "\n".join(tool_list) + "\n\n"
             f"**ISP-Specific Knowledge:**\n{isp_knowledge}\n\n"
             "Remember: You're here to help operators succeed. Be their trusted network advisor!"
@@ -62,14 +105,24 @@ class AgentOrchestrator:
 
     async def stream_chat(self, user_text: str, meta: Dict[str, Any] | None = None) -> AsyncGenerator[Dict[str, Any], None]:
         self._ctx_runtime = meta or {}
-        system = self.build_system_prompt()
+        self._last_sources = []  # Reset sources for new query
+        
+        # Get RAG context for the query
+        rag_context, sources = self._get_rag_context(user_text)
+        self._last_sources = sources
+        
+        # Emit sources event if we have relevant docs
+        if sources:
+            yield {"event": "sources", "sources": sources}
+        
+        system = self.build_system_prompt(rag_context=rag_context)
         prompt = f"System: {system}\nUser: {user_text}"
         # Lightweight intent routing before LLM call to improve responsiveness
         routed = await self._maybe_route(user_text)
         if routed is not None:
             yield {"event": "tool_result", "result": routed}
             yield {"delta": json.dumps(routed)}
-            yield {"done": True}
+            yield {"done": True, "sources": sources}
             self._ctx_runtime = None
             return
         # Otherwise, try function-calling then stream final
@@ -109,15 +162,17 @@ class AgentOrchestrator:
                     if not chunk.endswith("."):
                         chunk += "."
                     yield {"delta": chunk + " "}
-            yield {"done": True}
+            yield {"done": True, "sources": sources}
             self._ctx_runtime = None
         else:
             async for ev in self.llm.chat_stream(prompt):
                 yield ev
+            yield {"done": True, "sources": sources}
             self._ctx_runtime = None
 
     async def chat(self, user_text: str, meta: Dict[str, Any] | None = None) -> Dict[str, Any]:
         self._ctx_runtime = meta or {}
+        self._last_sources = []  # Reset sources for new query
         
         # Check for greetings first - skip all routing and tool logic
         lower_text = user_text.lower().strip()
@@ -126,14 +181,18 @@ class AgentOrchestrator:
             # Direct friendly response without tools
             friendly_response = await self.llm.chat(f"You are a friendly Network Operations Expert. Respond warmly to this greeting: {user_text}")
             self._ctx_runtime = None
-            return {"reply": friendly_response}
+            return {"reply": friendly_response, "sources": []}
         
-        system = self.build_system_prompt()
+        # Get RAG context for the query
+        rag_context, sources = self._get_rag_context(user_text)
+        self._last_sources = sources
+        
+        system = self.build_system_prompt(rag_context=rag_context)
         prompt = f"System: {system}\nUser: {user_text}"
         routed = await self._maybe_route(user_text)
         if routed is not None:
             self._ctx_runtime = None
-            return {"reply": json.dumps(routed)}
+            return {"reply": json.dumps(routed), "sources": sources}
         # Function-calling attempt: prepare tools
         tools = self._openai_tools()
         messages: List[Dict[str, Any]] = [
@@ -160,13 +219,13 @@ class AgentOrchestrator:
             msg2 = data2.get("choices", [{}])[0].get("message", {})
             final = msg2.get("content") or json.dumps(result)
             self._ctx_runtime = None
-            return {"reply": final}
+            return {"reply": final, "sources": sources}
         else:
             final = msg.get("content") if msg else None
             if not final:
                 final = await self.llm.chat(prompt)
             self._ctx_runtime = None
-            return {"reply": final}
+            return {"reply": final, "sources": sources}
 
     async def _maybe_route(self, user_text: str) -> Dict[str, Any] | None:
         """
