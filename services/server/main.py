@@ -1,3 +1,4 @@
+import logging
 import os
 from dotenv import load_dotenv
 
@@ -524,7 +525,7 @@ def create_app() -> FastAPI:
                 import logging
                 from .db import log_audit
                 log_audit(uid, "plan_requested", target=req.intent,
-                          metadata={"dry_run": req.dry_run})
+                          meta={"dry_run": req.dry_run})
             except Exception:
                 logging.getLogger(__name__).warning(
                     "could not write plan_requested audit entry", exc_info=True)
@@ -766,7 +767,19 @@ def create_app() -> FastAPI:
     @app.post("/admin/users/role")
     async def admin_change_role(request: Request, user_id: int = Form(...), role: str = Form(...)) -> RedirectResponse:
         require_admin(request)
+        if role not in ("admin", "user"):
+            raise HTTPException(status_code=400, detail="Invalid role")
         update_user(user_id, role=role)
+        # Role changes were not audited at all here. The version that did audit
+        # lives further down the file at the same path, so FastAPI never reaches
+        # it - the first matching route wins.
+        try:
+            from .db import log_audit
+            log_audit(_current_user_id(request), "role_change",
+                      target=str(user_id), meta={"role": role})
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "audit write failed for role_change", exc_info=True)
         return RedirectResponse(url="/admin/users", status_code=303)
 
     # --- RAG / Knowledge Base ---
@@ -1002,9 +1015,10 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=401, detail="Not authenticated")
         out = set_preferences(uid, prefs)
         try:
-            log_audit(uid, "prefs_update", target="/me/preferences", metadata=prefs)
+            log_audit(uid, "prefs_update", target="/me/preferences", meta=prefs)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning(
+                "audit write failed for prefs_update", exc_info=True)
         return {"prefs": out}
 
     @app.get("/me/profile")
@@ -1024,9 +1038,10 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=401, detail="Not authenticated")
         out = update_profile(uid, profile)
         try:
-            log_audit(uid, "profile_update", target="/me/profile", metadata=profile)
+            log_audit(uid, "profile_update", target="/me/profile", meta=profile)
         except Exception:
-            pass
+            logging.getLogger(__name__).warning(
+                "audit write failed for profile_update", exc_info=True)
         return {"profile": out}
 
     @app.get("/me/audit")
@@ -1096,7 +1111,7 @@ def create_app() -> FastAPI:
             prov = request.session.get("auth_provider")
             from .db import get_user_by_identity
             u = get_user_by_identity(sub, prov) if sub and prov else None
-            log_audit(u.id if u else None, "role_change", target=str(user_id), metadata={"role": role})
+            log_audit(u.id if u else None, "role_change", target=str(user_id), meta={"role": role})
         except Exception:
             pass
         return RedirectResponse(url="/admin/users", status_code=303)
@@ -1327,13 +1342,10 @@ def create_app() -> FastAPI:
         except Exception:
             pass
         try:
-            from .db import get_user_by_identity
-            sub = request.session.get("auth_sub")
-            prov = request.session.get("auth_provider")
-            u = get_user_by_identity(sub, prov) if sub and prov else None
-            log_audit(u.id if u else None, "approve_action", target=str(action_id), metadata={"approved": bool(approve), "status": out.get("status")})
+            log_audit(_current_user_id(request), "approve_action", target=str(action_id), meta={"approved": bool(approve), "status": out.get("status")})
         except Exception:
-            pass
+            logging.getLogger(__name__).warning(
+                "audit write failed for approve_action", exc_info=True)
         return out
 
     @app.post("/actions/retry")
@@ -1357,11 +1369,10 @@ def create_app() -> FastAPI:
         result = tool.handler(**(pa.get("params") or {}))
         out = execute_pending_action(action_id, result=result)
         try:
-            from .db import get_user_by_identity
-            sub = request.session.get("auth_sub"); prov = request.session.get("auth_provider")
-            u = get_user_by_identity(sub, prov) if sub and prov else None
-            log_audit(u.id if u else None, "retry_action", target=str(action_id), metadata={"status": out.get("status")})
-        except Exception: pass
+            log_audit(_current_user_id(request), "retry_action", target=str(action_id), meta={"status": out.get("status")})
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "audit write failed for retry_action", exc_info=True)
         try:
             await _broadcast_action(app, {"event": "action_update", "action": out})
         except Exception: pass
