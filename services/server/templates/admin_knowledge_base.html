@@ -162,6 +162,12 @@
 </div>
 
 <script>
+    // Escape before innerHTML. Knowledge-base text and source names come from
+    // uploaded documents, so rendering them as markup would let a document run
+    // script in the page of whoever searches it.
+    const esc = (s) => (s === null || s === undefined ? '' : String(s)).replace(
+        /[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
     document.getElementById('search-form').addEventListener('submit', async (e) => {
         e.preventDefault();
         const q = document.getElementById('search-query').value;
@@ -191,10 +197,10 @@
                 html += `
                 <div class="list-group-item bg-transparent">
                     <div class="d-flex w-100 justify-content-between">
-                        <small class="fw-bold text-primary">${metas[i].source || 'Unknown'}</small>
+                        <small class="fw-bold text-primary">${esc(metas[i].source) || 'Unknown'}</small>
                         <small class="text-muted">Dist: ${dists[i] ? dists[i].toFixed(4) : '-'}</small>
                     </div>
-                    <p class="mb-1 small">${docs[i]}</p>
+                    <p class="mb-1 small" style="white-space:pre-wrap;">${esc(docs[i])}</p>
                 </div>
             `;
             }
@@ -202,7 +208,7 @@
             resDiv.innerHTML = html;
 
         } catch (err) {
-            resDiv.innerHTML = `<div class="alert alert-danger">${err.message}</div>`;
+            resDiv.innerHTML = `<div class="alert alert-danger">${esc(err.message)}</div>`;
         }
     });
 </script>

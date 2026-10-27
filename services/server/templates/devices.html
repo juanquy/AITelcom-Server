@@ -122,6 +122,12 @@
 
 {% block scripts %}
 <script>
+    // Device fields end up in innerHTML below. They are operator-entered today,
+    // but a hostname is also echoed from device and vendor API responses, so
+    // treat it as text rather than markup.
+    const esc = (s) => (s === null || s === undefined ? '' : String(s)).replace(
+        /[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
     let devices = [];
 
     document.addEventListener('DOMContentLoaded', () => {
@@ -146,16 +152,16 @@
             const tr = document.createElement('tr');
             const secret = d.optional_args && d.optional_args.secret ? '<i class="bi bi-check-circle-fill text-success" title="Set"></i>' : '<span class="text-muted">-</span>';
             const snmp = d.optional_args && d.optional_args.snmp_community ?
-                `<span class="badge bg-info text-dark">${d.optional_args.vendor || 'Auto'}</span>` :
+                `<span class="badge bg-info text-dark">${esc(d.optional_args.vendor) || 'Auto'}</span>` :
                 '<span class="text-muted">-</span>';
 
             tr.innerHTML = `
       <td><input type="checkbox" class="device-checkbox" data-index="${i}" onchange="updateDeleteButton()"></td>
       <td>
-        <div class="fw-bold">${d.hostname}</div>
-        <div class="small text-muted">${d.username}</div>
+        <div class="fw-bold">${esc(d.hostname)}</div>
+        <div class="small text-muted">${esc(d.username)}</div>
       </td>
-      <td><span class="badge bg-secondary">${d.driver}</span></td>
+      <td><span class="badge bg-secondary">${esc(d.driver)}</span></td>
       <td>
         <span class="small text-muted">Pass: ***</span>
         <span class="small text-muted ms-2">Secret: ${secret}</span>
