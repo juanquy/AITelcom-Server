@@ -29,11 +29,16 @@ def _dummy_hash() -> str:
     return _dummy_hash_cache
 
 
+def _truthy(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def bootstrap_admin_password() -> Dict[str, object]:
     """Seed a local admin password the first time, when none exists.
 
-    Never overwrites an existing password hash. To rotate an established
-    password, use:  python -m server.cli set-password <username>
+    Never overwrites an existing password hash unless ADMIN_PASSWORD_RESET=1 is
+    set alongside ADMIN_PASSWORD. To rotate an established password, use:
+      python -m server.cli set-password <username>
     """
     from .db import create_user, get_engine, update_user, UserModel
     from sqlalchemy.orm import Session
@@ -49,6 +54,28 @@ def bootstrap_admin_password() -> Dict[str, object]:
         existing = s.query(UserModel).filter(UserModel.username == username).first()
 
     if seeded:
+        # A database that already has a password deliberately ignores
+        # ADMIN_PASSWORD, which makes "I set the variable and it did nothing" look
+        # like a broken login. ADMIN_PASSWORD_RESET=1 opts in to an explicit
+        # override for a local dev database or break-glass recovery, and says so
+        # in the log and the audit trail every time it fires.
+        if _truthy(os.getenv("ADMIN_PASSWORD_RESET")):
+            reset = os.getenv("ADMIN_PASSWORD", "")
+            if reset and existing:
+                update_user(existing.id, password=reset)
+                logger.warning(
+                    "ADMIN_PASSWORD_RESET=1 overwrote the password for %r from the "
+                    "environment. Unset ADMIN_PASSWORD_RESET and ADMIN_PASSWORD once "
+                    "the dev login works.", username)
+                try:
+                    from .db import log_audit
+                    log_audit(existing.id, "password_reset_via_env", target=username)
+                except Exception:
+                    logger.warning("could not audit env password reset", exc_info=True)
+                return {"status": "reset", "action": f"reset password for {username!r}"}
+            logger.warning(
+                "ADMIN_PASSWORD_RESET=1 was set but %s, so no password was changed",
+                "ADMIN_PASSWORD is empty" if not reset else f"user {username!r} does not exist")
         return {"status": "skipped", "reason": "a local account already has a password"}
 
     password = os.getenv("ADMIN_PASSWORD", "") or secrets.token_urlsafe(24)
