@@ -510,26 +510,28 @@ def create_app() -> FastAPI:
             return {"reply": f"Error: {str(e)}", "error": str(e)}
 
     @app.post("/actions/plan")
-    async def plan(req: PlanRequest) -> Dict[str, Any]:
+    async def plan(request: Request, req: PlanRequest) -> Dict[str, Any]:
         plan = net_tools.propose_change_plan(
             target=req.intent, context=req.context or {}, dry_run=req.dry_run
         )
-        try:
-            from .db import log_audit
-            # Identify user if available
-            uid = request.session.get("auth_sub") if isinstance(request, Request) else None  # type: ignore
-        except Exception:
-            pass
-        try:
-            from .db import get_user_by_identity
-            sub = request.session.get("auth_sub")
-            prov = request.session.get("auth_provider")
-            if sub and prov:
-                u = get_user_by_identity(sub, prov)
-                if u:
-                    log_audit(u.id, "plan_requested", target=req.intent, metadata={"dry_run": req.dry_run})
-        except Exception:
-            pass
+        # This handler had no `request` parameter, so the two blocks below raised
+        # NameError on every call and the blanket except hid it - a remediation
+        # plan was never recorded in the audit log. Both the identity lookup and
+        # the write were commented-out-in-spirit code that had never run.
+        uid = _current_user_id(request)
+        if uid:
+            try:
+                import logging
+                from .db import log_audit
+                log_audit(uid, "plan_requested", target=req.intent,
+                          metadata={"dry_run": req.dry_run})
+            except Exception:
+                logging.getLogger(__name__).warning(
+                    "could not write plan_requested audit entry", exc_info=True)
+        else:
+            import logging
+            logging.getLogger(__name__).warning(
+                "plan requested without a resolvable user session; not audited")
         return {"plan": plan}
 
     @app.post("/correlate")
