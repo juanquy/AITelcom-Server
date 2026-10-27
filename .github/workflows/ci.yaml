@@ -9,27 +9,41 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # The app refuses to boot without a real session signing key (see
+      # _resolve_signing_secret), so CI supplies a throwaway one per run.
+      # UI_COOKIE_SECURE=0 because TestClient speaks plain http; USE_TIMESCALE=0
+      # keeps the suite off Postgres.
+      UI_COOKIE_SECRET: ci-only-placeholder-secret-value-0123456789abcdef
+      UI_COOKIE_SECURE: "0"
+      USE_TIMESCALE: "0"
+      PYTHONPATH: ${{ github.workspace }}/services
     steps:
-    - uses: actions/checkout@v3
-    
-    - name: Set up Python 3.10
-      uses: actions/setup-python@v4
-      with:
-        python-version: "3.10"
-        
-    - name: Install dependencies
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r services/requirements.txt
-        
-    - name: Run tests
-      env:
-        # The app refuses to boot without a real session signing key; CI supplies
-        # a throwaway one per run. UI_COOKIE_SECURE=0 because TestClient uses http.
-        UI_COOKIE_SECRET: ci-only-placeholder-secret-value-0123456789abcdef
-        UI_COOKIE_SECURE: "0"
-        USE_TIMESCALE: "0"
-      run: |
-        # Add services to PYTHONPATH so tests can import server package
-        export PYTHONPATH=$PYTHONPATH:$(pwd)/services
-        pytest tests/
+      # Deliberately no `uses:` anywhere in this file. This repository is set to
+      # "only local actions and workflows are allowed", which rejects every
+      # marketplace action - even actions/checkout - and GitHub then fails the
+      # whole run before creating a job: conclusion "startup_failure", 0 seconds,
+      # no logs, no check run on the commit. Anything here that needs a checkout or
+      # a toolchain is inline shell, so the suite runs under that policy. If the
+      # account policy is ever changed to allow GitHub-authored actions, the two
+      # blocks below collapse back into actions/checkout and actions/setup-python.
+      - name: Fetch the commit under test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch -q --depth=1 origin "${GITHUB_SHA}"
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+
+      - name: Create a virtualenv
+        run: |
+          python3 --version
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+
+      - name: Install dependencies
+        run: .venv/bin/python -m pip install -r services/requirements.txt
+
+      - name: Run tests
+        run: .venv/bin/python -m pytest tests/ -q
