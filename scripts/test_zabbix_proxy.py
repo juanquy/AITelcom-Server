@@ -1,13 +1,16 @@
 import requests
+import os
 import sys
 
 def main():
-    base_url = "http://localhost:8080"
+    base_url = os.getenv("BASE_URL", "http://localhost:8080")
+    username = os.getenv("ADMIN_USERNAME", "admin")
+    password = os.getenv("ADMIN_PASSWORD", "")
     s = requests.Session()
     
     # Login
     print("Logging in...")
-    r = s.post(f"{base_url}/login", data={"username": "admin", "password": "admin123"})
+    r = s.post(f"{base_url}/login", data={"username": username, "password": password})
     if r.status_code != 200:
         print(f"Login failed: {r.status_code}")
         sys.exit(1)

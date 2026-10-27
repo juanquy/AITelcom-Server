@@ -4,8 +4,13 @@ import sys
 from services.server.integrations.zabbix_client import ZabbixClient
 
 async def main():
-    url = "https://zabbix.kwikom.com"
-    token = "***REMOVED***"
+    # Was a hardcoded live API token committed to this repo. Read it from the
+    # environment; the token itself still needs rotating at the Zabbix side.
+    url = os.getenv("ZABBIX_URL", "https://zabbix.kwikom.com")
+    token = os.getenv("ZABBIX_API_TOKEN", "")
+    if not token:
+        print("Set ZABBIX_API_TOKEN (and optionally ZABBIX_URL) first.")
+        sys.exit(1)
     client = ZabbixClient(url, token)
     
     print(f"Connecting to {url}...")
