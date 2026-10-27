@@ -130,6 +130,72 @@ def create_app() -> FastAPI:
             'Generate one with: python -c "import secrets; '
             'print(secrets.token_urlsafe(32))"'
         )
+    # --- Default-deny authorization --------------------------------------------
+    # Every route requires a logged-in session unless listed here. Enforced as a
+    # catch-all middleware rather than per-route Depends, so a route added later
+    # is protected by default: 48 of the 77 routes in this app were reachable
+    # anonymously, among them GET /api/devices (returns device passwords in clear
+    # text) and POST /api/devices (overwrites the device inventory).
+    #
+    # The machine endpoints listed here carry their own token checks; /healthz is
+    # the readiness/liveness probe and /metrics is scraped by the ServiceMonitor.
+    # Everything else needs a session - including /docs and /openapi.json, which
+    # keep working in a browser because the browser already holds the cookie.
+    PUBLIC_PATHS = frozenset({
+        "/",
+        "/login",
+        "/logout",
+        "/auth/entra/login",
+        "/auth/entra/callback",
+        "/healthz",
+        "/metrics",
+        "/favicon.ico",           # browsers ask on the login page; no route, so 404
+        "/webhooks/zabbix",
+        "/ingest/sandvine",
+        "/ingest/flow",
+    })
+    PUBLIC_PREFIXES = ("/static/",)
+
+    def _is_public(path: str) -> bool:
+        return path in PUBLIC_PATHS or path.startswith(PUBLIC_PREFIXES)
+
+    class AuthGateMiddleware:
+        """Deny unauthenticated traffic on both HTTP and WebSocket."""
+
+        def __init__(self, app):
+            self.app = app
+
+        async def __call__(self, scope, receive, send):
+            if scope["type"] in ("http", "websocket") and not _is_public(scope.get("path", "")):
+                session = scope.get("session") or {}
+                if not session.get("auth_user"):
+                    if scope["type"] == "websocket":
+                        # Refuse the handshake; uvicorn answers the client with 403.
+                        await send({"type": "websocket.close",
+                                    "code": 1008,
+                                    "reason": "authentication required"})
+                        return
+                    from starlette.responses import JSONResponse, RedirectResponse
+                    hdrs = {k.decode().lower(): v.decode("latin-1")
+                            for k, v in scope.get("headers", [])}
+                    # Pages redirect so a person lands on the login form; API calls
+                    # get a 401 they can detect instead of a login page as HTML.
+                    if scope.get("method") == "GET" and "text/html" in hdrs.get("accept", ""):
+                        response = RedirectResponse(url="/login?error=login_required",
+                                                    status_code=303)
+                    else:
+                        response = JSONResponse({"detail": "Authentication required"},
+                                                status_code=401)
+                    await response(scope, receive, send)
+                    return
+            await self.app(scope, receive, send)
+
+    # Registered BEFORE SessionMiddleware on purpose: add_middleware inserts at
+    # position 0, so the last one added runs outermost. SessionMiddleware has to
+    # wrap this gate, otherwise scope["session"] is not populated yet and every
+    # request is denied.
+    app.add_middleware(AuthGateMiddleware)
+
     app.add_middleware(
         SessionMiddleware,
         secret_key=cookie_secret,
@@ -156,6 +222,22 @@ def create_app() -> FastAPI:
             )
         response.headers["x-request-id"] = rid
         return response
+
+    def require_admin_ui(request: Request, admin_token: str = "") -> None:
+        """Admin guard for the settings forms.
+
+        An admin session is required, always. When an ADMIN_UI_TOKEN is configured
+        it is verified on top of that, so the token can no longer stand in for a
+        session - previously an unset token skipped the check entirely (route wide
+        open) and a known token alone was enough, which mattered because the k8s
+        manifest shipped the literal "change_me" as that token.
+        """
+        require_admin(request)
+        configured = {t for t in (getattr(settings, "admin_ui_token", None),
+                                  os.getenv("ADMIN_UI_TOKEN")) if t}
+        if configured and admin_token not in configured:
+            raise HTTPException(status_code=403, detail="Admin token mismatch")
+
     # WS action broadcast set
     app.state.action_sockets = set()
 
@@ -494,7 +576,11 @@ def create_app() -> FastAPI:
     @app.post("/ingest/sandvine")
     async def sandvine_ingest(metrics: Any, x_token: str | None = Header(default=None)) -> Dict[str, Any]:
         secret = settings.sandvine_token or os.getenv("SANDVINE_INGEST_TOKEN")
-        if secret and x_token != secret:
+        if not secret:
+            # Was fail-open: with no token configured anyone could post telemetry
+            # that the correlation and remediation paths act on.
+            raise HTTPException(status_code=500, detail="Ingest token not configured")
+        if x_token != secret:
             raise HTTPException(status_code=401, detail="Unauthorized")
         # Accept either typed metrics or raw array and map with settings
         parsed: list[SandvineMetric] = []
@@ -877,22 +963,31 @@ def create_app() -> FastAPI:
         )
 
     # --- Me (profile + preferences + audit) ---
-    def _current_user_id() -> int | None:
-        try:
-            sub = request.session.get("auth_sub")  # type: ignore
-            prov = request.session.get("auth_provider")  # type: ignore
-            if not sub or not prov:
-                return None
-            from .db import get_user_by_identity
-            u = get_user_by_identity(subject=sub, provider=prov)
-            return u.id if u else None
-        except Exception:
+    def _current_user_id(req: Request) -> int | None:
+        """Resolve the signed-in user, or None.
+
+        Took no arguments before and closed over a "request" name that does not
+        exist in this scope, so the body raised NameError on every call, the
+        blanket except swallowed it, and /me/* answered 401 for a perfectly valid
+        session. The request is now passed in and real errors are allowed to
+        surface instead of masquerading as "not authenticated".
+        """
+        from .db import get_user_by_id, get_user_by_identity
+        uid = req.session.get("user_id")
+        if uid:
+            user = get_user_by_id(int(uid))
+            return user.id if user else None
+        sub = req.session.get("auth_sub")
+        prov = req.session.get("auth_provider")
+        if not sub or not prov:
             return None
+        user = get_user_by_identity(subject=sub, provider=prov)
+        return user.id if user else None
 
     @app.get("/me/preferences")
     async def me_preferences(request: Request) -> Dict[str, Any]:
         from .db import get_or_create_prefs
-        uid = _current_user_id()
+        uid = _current_user_id(request)
         if not uid:
             raise HTTPException(status_code=401, detail="Not authenticated")
         return {"prefs": get_or_create_prefs(uid)}
@@ -900,7 +995,7 @@ def create_app() -> FastAPI:
     @app.put("/me/preferences")
     async def me_preferences_put(request: Request, prefs: Dict[str, Any]) -> Dict[str, Any]:
         from .db import set_preferences, log_audit
-        uid = _current_user_id()
+        uid = _current_user_id(request)
         if not uid:
             raise HTTPException(status_code=401, detail="Not authenticated")
         out = set_preferences(uid, prefs)
@@ -913,7 +1008,7 @@ def create_app() -> FastAPI:
     @app.get("/me/profile")
     async def me_profile(request: Request) -> Dict[str, Any]:
         from .db import get_or_create_profile, get_user_by_identity
-        uid = _current_user_id()
+        uid = _current_user_id(request)
         if not uid:
             raise HTTPException(status_code=401, detail="Not authenticated")
         prof = get_or_create_profile(uid)
@@ -922,7 +1017,7 @@ def create_app() -> FastAPI:
     @app.put("/me/profile")
     async def me_profile_put(request: Request, profile: Dict[str, Any]) -> Dict[str, Any]:
         from .db import update_profile, log_audit
-        uid = _current_user_id()
+        uid = _current_user_id(request)
         if not uid:
             raise HTTPException(status_code=401, detail="Not authenticated")
         out = update_profile(uid, profile)
@@ -936,7 +1031,7 @@ def create_app() -> FastAPI:
     async def me_audit(request: Request, limit: int = 50) -> Dict[str, Any]:
         from sqlalchemy import text
         from .db import get_engine
-        uid = _current_user_id()
+        uid = _current_user_id(request)
         if not uid:
             raise HTTPException(status_code=401, detail="Not authenticated")
         q = text(
@@ -1084,9 +1179,9 @@ def create_app() -> FastAPI:
         time_till: int | None = None,
     ):
         """Proxy to Zabbix history.get (read-only)."""
-        # Auth check bypassed for dev/testing as requested
-        # if not request.session.get("auth_user"):
-        #     raise HTTPException(status_code=401, detail="Login required")
+        # Covered by AuthGateMiddleware: these two proxy the Zabbix API using the
+        # server's own token, so an anonymous caller could read the whole
+        # monitoring dataset through them without having a Zabbix account.
         
         from .settings import load_settings
         from .integrations.zabbix_client import ZabbixClient
@@ -1111,9 +1206,9 @@ def create_app() -> FastAPI:
     @app.get("/api/zabbix/items")
     async def zabbix_items_list(request: Request):
         """Fetch all available Zabbix items for charting."""
-        # Auth check bypassed for dev/testing as requested
-        # if not request.session.get("auth_user"):
-        #     raise HTTPException(status_code=401, detail="Login required")
+        # Covered by AuthGateMiddleware: these two proxy the Zabbix API using the
+        # server's own token, so an anonymous caller could read the whole
+        # monitoring dataset through them without having a Zabbix account.
             
         from .settings import load_settings
         from .integrations.zabbix_client import ZabbixClient
@@ -1438,13 +1533,7 @@ def create_app() -> FastAPI:
         cambium_api_token: str = Form(""),
         cambium_base_url: str = Form(""),
     ) -> RedirectResponse:
-        # Verify admin session or admin token for backward compatibility
-        if not is_admin(request):
-            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-                settings.admin_ui_token,
-                os.getenv("ADMIN_UI_TOKEN"),
-            ):
-                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
+        require_admin_ui(request, admin_token)
         settings.zabbix_token = zabbix_token
         settings.zabbix_url = zabbix_url
         settings.zabbix_api_token = zabbix_api_token
@@ -1513,12 +1602,7 @@ def create_app() -> FastAPI:
     @app.post("/ui/reset")
     async def ui_reset(request: Request, admin_token: str = Form("")) -> RedirectResponse:
         # Admin/Token check
-        if not is_admin(request):
-            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-                settings.admin_ui_token,
-                os.getenv("ADMIN_UI_TOKEN"),
-            ):
-                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
+        require_admin_ui(request, admin_token)
         # Clear non-secret settings to fallback to env defaults
         settings.llm_provider = None
         settings.llm_base_url = None
@@ -1552,7 +1636,10 @@ def create_app() -> FastAPI:
         return RedirectResponse(url="/ui", status_code=303)
 
     @app.get("/debug/config")
-    async def debug_config() -> Dict[str, Any]:
+    async def debug_config(request: Request) -> Dict[str, Any]:
+        # Leaks the effective configuration (URLs, provider choices, which secrets
+        # are set), so it is for admins only.
+        require_admin(request)
         cfg = effective_config(settings)
         # Add masked hints for other sensitive envs
         cfg["secrets"] = {
@@ -1623,12 +1710,7 @@ def create_app() -> FastAPI:
 
     @app.post("/ui/test/zabbix")
     async def ui_test_zabbix(request: Request, admin_token: str = Form(""), payload: str = Form("")) -> RedirectResponse:
-        if not is_admin(request):
-            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-                settings.admin_ui_token,
-                os.getenv("ADMIN_UI_TOKEN"),
-            ):
-                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
+        require_admin_ui(request, admin_token)
         import json
         try:
             data = json.loads(payload)
@@ -1640,12 +1722,7 @@ def create_app() -> FastAPI:
 
     @app.post("/ui/test/sandvine")
     async def ui_test_sandvine(request: Request, admin_token: str = Form(""), payload: str = Form("")) -> RedirectResponse:
-        if not is_admin(request):
-            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-                settings.admin_ui_token,
-                os.getenv("ADMIN_UI_TOKEN"),
-            ):
-                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
+        require_admin_ui(request, admin_token)
         import json
         try:
             data = json.loads(payload)
@@ -1657,12 +1734,7 @@ def create_app() -> FastAPI:
 
     @app.post("/ui/correlate")
     async def ui_correlate(request: Request, admin_token: str = Form(""), site_map: str = Form("{}"), window_sec: int = Form(300)) -> RedirectResponse:
-        if not is_admin(request):
-            if (settings.admin_ui_token or os.getenv("ADMIN_UI_TOKEN")) and admin_token not in (
-                settings.admin_ui_token,
-                os.getenv("ADMIN_UI_TOKEN"),
-            ):
-                raise HTTPException(status_code=401, detail="Invalid admin token or not admin")
+        require_admin_ui(request, admin_token)
 
     # --- Charts API (initial) ---
     # --- Helper for Smart Mocking ---
@@ -2113,9 +2185,14 @@ def create_app() -> FastAPI:
     # --- Flow ingest + charts ---
     @app.post("/ingest/flow")
     async def ingest_flow(payload: Any, x_token: str | None = Header(default=None)) -> Dict[str, Any]:
-        # Optional token reuse from Sandvine
+        # Shares the Sandvine feed's token. Required, not optional: see the note in
+        # /ingest/sandvine.
         secret = settings.sandvine_token or os.getenv("SANDVINE_INGEST_TOKEN")
-        if secret and x_token != secret:
+        if not secret:
+            # Was fail-open: with no token configured anyone could post telemetry
+            # that the correlation and remediation paths act on.
+            raise HTTPException(status_code=500, detail="Ingest token not configured")
+        if x_token != secret:
             raise HTTPException(status_code=401, detail="Unauthorized")
         if not isinstance(payload, list):
             raise HTTPException(status_code=400, detail="Expected array of flow summaries")
@@ -2588,8 +2665,11 @@ def create_app() -> FastAPI:
 
 
     @app.get("/api/devices")
-    async def get_devices() -> Dict[str, Any]:
+    async def get_devices(request: Request) -> Dict[str, Any]:
         """Read devices from YAML."""
+        # devices.yaml holds plaintext device credentials, so this was returning
+        # SSH/Telnet passwords to any anonymous caller.
+        require_admin(request)
         cfg_path = os.getenv("DEVICE_CONFIG", os.path.join(os.getcwd(), "data", "devices.yaml"))
         if not os.path.exists(cfg_path):
             return {"devices": []}
@@ -2611,8 +2691,11 @@ def create_app() -> FastAPI:
         devices: List[DeviceItem]
 
     @app.post("/api/devices")
-    async def save_devices(payload: DevicesPayload) -> Dict[str, str]:
+    async def save_devices(request: Request, payload: DevicesPayload) -> Dict[str, str]:
         """Write devices to YAML."""
+        # An anonymous write here meant anyone could repoint the pollers at hosts
+        # and credentials of their choosing.
+        require_admin(request)
         cfg_path = os.getenv("DEVICE_CONFIG", os.path.join(os.getcwd(), "data", "devices.yaml"))
         try:
             # Ensure directory exists

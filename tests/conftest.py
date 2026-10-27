@@ -1,9 +1,12 @@
 import os
 import sys
 import secrets
+import base64
+import json
 import pytest
 from typing import Generator, AsyncGenerator
 from fastapi.testclient import TestClient
+from itsdangerous import TimestampSigner
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -23,6 +26,19 @@ from server.settings import Settings
 
 # Use in-memory SQLite for tests
 TEST_DB_URL = "sqlite:///:memory:"
+
+
+@pytest.fixture
+def session_cookie():
+    """Build a session cookie in SessionMiddleware's own format (signed b64 json).
+
+    Lets a test present as a given user/role without depending on the users table,
+    which is per-test and not the engine the app actually uses.
+    """
+    def _make(**payload):
+        raw = base64.b64encode(json.dumps(dict(payload)).encode())
+        return TimestampSigner(os.environ["UI_COOKIE_SECRET"]).sign(raw).decode()
+    return _make
 
 @pytest.fixture(scope="session")
 def db_engine():

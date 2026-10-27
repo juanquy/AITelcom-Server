@@ -34,11 +34,30 @@ async def test_orchestrator_routing():
 @pytest.mark.asyncio
 async def test_orchestrator_llm_fallback():
     llm = MagicMock()
+    # The routing classifier is consulted first; non-JSON means "no tool matched",
+    # which is what puts the request on the function-calling/fallback path.
+    llm.chat = AsyncMock(return_value="no tool fits this")
     llm.chat_with_tools = AsyncMock(return_value={
         "choices": [{"message": {"content": "Hello world"}}]
     })
     tools = {}
     orch = AgentOrchestrator(llm_client=llm, tools_registry=tools)
 
-    res = await orch.chat("hello")
+    # Not a greeting: "hello" takes the greeting shortcut and never reaches
+    # chat_with_tools, which is what this test used to assert.
+    res = await orch.chat("summarise uplink utilisation on core1")
     assert res["reply"] == "Hello world"
+    llm.chat_with_tools.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_greeting_skips_tools():
+    """The greeting shortcut answers without routing or function calling."""
+    llm = MagicMock()
+    llm.chat = AsyncMock(return_value="Hi there!")
+    llm.chat_with_tools = AsyncMock()
+    orch = AgentOrchestrator(llm_client=llm, tools_registry={})
+
+    res = await orch.chat("hello")
+    assert res["reply"] == "Hi there!"
+    llm.chat_with_tools.assert_not_awaited()
