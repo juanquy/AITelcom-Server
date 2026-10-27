@@ -9,9 +9,26 @@ data:
   LLM_MODEL: "meta-llama/Llama-3.1-8B-Instruct"
   LLM_MAX_TOKENS: "512"
   LLM_TEMPERATURE: "0.2"
-  UI_COOKIE_SECRET: "change-me"
+  # UI_COOKIE_SECRET does NOT belong here: a ConfigMap is readable by anyone with
+  # namespace read access and is not a secret store. It lives in ai-server-secrets.
   SETTINGS_PATH: "/app/data/config.json"
 ---
+# Create the secret rather than editing the placeholder values below, e.g.:
+#
+#   kubectl -n telcom-ai create secret generic ai-server-secrets \
+#     --from-literal=UI_COOKIE_SECRET="$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')" \
+#     --from-literal=ADMIN_UI_TOKEN="$(python3 -c 'import secrets;print(secrets.token_urlsafe(32))')" \
+#     --from-literal=ZABBIX_WEBHOOK_TOKEN="..." \
+#     --from-literal=SANDVINE_INGEST_TOKEN="..." \
+#     --from-literal=DATABASE_URL="sqlite:////app/data/app.db" --dry-run=client -o yaml | kubectl apply -f -
+#
+# The app refuses to start on a placeholder or short UI_COOKIE_SECRET, so an
+# unfilled manifest crash-loops with that reason instead of running weakly.
+#
+# ADMIN_UI_TOKEN must also be replaced: several admin endpoints compare the
+# X-Admin-Token header against it, so a committed placeholder is a published
+# credential. (Those endpoints should require an admin session instead - open
+# follow-up.)
 apiVersion: v1
 kind: Secret
 metadata:
@@ -19,8 +36,9 @@ metadata:
   namespace: telcom-ai
 type: Opaque
 stringData:
-  ADMIN_UI_TOKEN: "change_me"
-  ZABBIX_WEBHOOK_TOKEN: "change_me"
-  SANDVINE_INGEST_TOKEN: "change_me"
+  UI_COOKIE_SECRET: "REPLACE-ME-min-32-random-chars"
+  ADMIN_UI_TOKEN: "REPLACE-ME-min-32-random-chars"
+  ZABBIX_WEBHOOK_TOKEN: "REPLACE-ME"
+  SANDVINE_INGEST_TOKEN: "REPLACE-ME"
   DATABASE_URL: "sqlite:////app/data/app.db"
 

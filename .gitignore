@@ -100,6 +100,29 @@ celerybeat.pid
 *.log
 logs/
 
+# --- Secrets and local state: never commit ---
+# TLS material (cert.pem is fine to lose, key.pem is a private key)
+certs/
+*.pem
+*.key
+# curl cookie jars contain live signed session cookies
+cookies.txt
+cookies*.txt
+# runtime database and vector store
+*.db
+*.sqlite
+*.sqlite3
+chroma_db/
+# runtime settings and device inventory: hold live API tokens and device
+# passwords. Use data/config.json.example and data/devices.yaml.example.
+data/config.json
+data/devices.yaml
+# one-off scratch output
+/tunableop_results*.csv
+/temp_script.js
+# first-run admin password, delete after use
+admin-initial-password.txt
+
 # OS files
 .DS_Store
 Thumbs.db

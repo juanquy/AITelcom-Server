@@ -1,5 +1,6 @@
 import os
 import sys
+import secrets
 import pytest
 from typing import Generator, AsyncGenerator
 from fastapi.testclient import TestClient
@@ -8,6 +9,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 # Add services to path so we can import server
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../services")))
+
+# server.main builds the app at import time and refuses to start without a real
+# session signing key, so these must exist before that import.
+os.environ.setdefault("UI_COOKIE_SECRET", secrets.token_hex(32))
+# TestClient speaks plain http; a Secure cookie would never be sent back to it.
+os.environ.setdefault("UI_COOKIE_SECURE", "0")
+os.environ.setdefault("USE_TIMESCALE", "0")
 
 from server.main import create_app
 from server.db import Base, get_engine

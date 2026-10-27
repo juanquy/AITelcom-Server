@@ -108,8 +108,37 @@ def create_app() -> FastAPI:
             root.setLevel(level)
         except Exception:
             pass
-    cookie_secret = os.getenv("UI_COOKIE_SECRET", os.getenv("ADMIN_UI_TOKEN", "changeme-please"))
-    app.add_middleware(SessionMiddleware, secret_key=cookie_secret)
+    # Session signing secret: REQUIRED, no insecure default. A published or
+    # guessable key lets anyone forge an admin session cookie, so the app refuses
+    # to start rather than fall back to a literal.
+    cookie_secret = (os.getenv("UI_COOKIE_SECRET") or "").strip()
+    if not cookie_secret:
+        raise RuntimeError(
+            "UI_COOKIE_SECRET is not set - refusing to start with an unpredictable "
+            "session signing key. Generate one with: "
+            'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+        )
+    # Reject placeholders in any styling (change-me, change_me, CHANGEME) and
+    # short values: this is the signing key for admin sessions, so a low-entropy
+    # value is as bad as a published one.
+    _normalized = cookie_secret.lower().replace("-", "").replace("_", "")
+    if _normalized in ("changeme", "changemeplease", "change", "secret", "password",
+                       "placeholder", "replaceme", "todo", "none", "test", "dev") \
+            or len(cookie_secret) < 32:
+        raise RuntimeError(
+            "UI_COOKIE_SECRET is a placeholder or shorter than 32 characters. "
+            'Generate one with: python -c "import secrets; '
+            'print(secrets.token_urlsafe(32))"'
+        )
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=cookie_secret,
+        # TLS terminates at the ingress, so Secure is correct by default; opt out
+        # with UI_COOKIE_SECURE=0 only for plain-http access off localhost.
+        https_only=os.getenv("UI_COOKIE_SECURE", "1") not in ("0", "false", "False", ""),
+        same_site="lax",
+        max_age=int(os.getenv("UI_SESSION_MAX_AGE", "28800")),
+    )
     app.middleware("http")(prometheus_middleware)
     # Request ID + access logger middleware
     @app.middleware("http")
@@ -184,6 +213,16 @@ def create_app() -> FastAPI:
         db_ok = True
     except Exception:
         db_ok = False
+
+    # Seed an admin password only if no local account has one. This is a
+    # first-run bootstrap, not a login fallback: it never overrides a password.
+    if db_ok:
+        try:
+            from .auth import bootstrap_admin_password
+            bootstrap_admin_password()
+        except Exception:
+            import logging as _logging
+            _logging.getLogger(__name__).exception("admin bootstrap failed")
 
     @app.get("/healthz")
     def healthz() -> Dict[str, str]:

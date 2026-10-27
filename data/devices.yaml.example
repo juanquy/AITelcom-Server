@@ -1,0 +1,9 @@
+# Template. Copy to data/devices.yaml and fill in real values.
+# data/devices.yaml holds device credentials and is gitignored - never commit it.
+# Prefer per-device vault/secret references over plaintext here.
+devices:
+- driver: napalm
+  hostname: 192.0.2.10
+  username: REPLACE_ME
+  password: REPLACE_ME
+  optional_args: {}

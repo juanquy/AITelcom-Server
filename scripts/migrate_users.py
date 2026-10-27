@@ -64,31 +64,28 @@ def migrate_database():
 
 def seed_admin_user():
     print("\nSeeding admin user...")
-    admin_username = os.getenv("ADMIN_USERNAME", "admin")
-    admin_password = os.getenv("ADMIN_PASSWORD", "admin123")
-    
-    existing_admin = get_user_by_username(admin_username)
-    if existing_admin:
-        print(f"✓ Admin user '{admin_username}' already exists")
+    # Delegated so there is exactly one seeding rule and no hardcoded default
+    # password. bootstrap_admin_password never overrides an existing password.
+    from server.auth import bootstrap_admin_password
+    result = bootstrap_admin_password()
+
+    if result.get("status") == "skipped":
+        print("  - nothing to seed: a local account already holds a password")
         return
-    
-    create_user(
-        username=admin_username,
-        password=admin_password,
-        email=f"{admin_username}@localhost",
-        role="admin",
-        auth_provider="local"
-    )
-    print(f"✓ Admin user created (username: {admin_username}, password: {admin_password})")
+    path = result.get("path")
+    if path:
+        print(f"  - initial password written to {path} (mode 0600)")
+        print("  - sign in, change it, then delete that file")
+    else:
+        print("  - could not write the initial password; set ADMIN_PASSWORD and re-run")
 
 
 def main():
     if migrate_database():
         seed_admin_user()
         print("\n✅ Setup complete!")
-        print(f"\nYou can now login with:")
-        print(f"  Username: {os.getenv('ADMIN_USERNAME', 'admin')}")
-        print(f"  Password: {os.getenv('ADMIN_PASSWORD', 'admin123')}")
+        print(f"  Login username: {os.getenv('ADMIN_USERNAME', 'admin')}")
+        print("  Password: the one you set, or the generated file named above")
     else:
         print("\n❌ Setup failed")
         sys.exit(1)

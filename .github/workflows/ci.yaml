@@ -23,6 +23,12 @@ jobs:
         pip install -r services/requirements.txt
         
     - name: Run tests
+      env:
+        # The app refuses to boot without a real session signing key; CI supplies
+        # a throwaway one per run. UI_COOKIE_SECURE=0 because TestClient uses http.
+        UI_COOKIE_SECRET: ci-only-placeholder-secret-value-0123456789abcdef
+        UI_COOKIE_SECURE: "0"
+        USE_TIMESCALE: "0"
       run: |
         # Add services to PYTHONPATH so tests can import server package
         export PYTHONPATH=$PYTHONPATH:$(pwd)/services

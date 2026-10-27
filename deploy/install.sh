@@ -42,6 +42,21 @@ else
 fi
 chown -R $USER:$USER $APP_DIR
 
+# The app refuses to boot without a session signing key rather than falling back
+# to a published default, so make sure the deployed .env carries a real one
+# instead of the blank template value.
+if ! grep -qE '^UI_COOKIE_SECRET=[A-Za-z0-9_-]{32,}' $APP_DIR/.env; then
+    secret=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+    if grep -q '^UI_COOKIE_SECRET=' $APP_DIR/.env; then
+        sed -i "s|^UI_COOKIE_SECRET=.*|UI_COOKIE_SECRET=$secret|" $APP_DIR/.env
+    else
+        echo "UI_COOKIE_SECRET=$secret" >> $APP_DIR/.env
+    fi
+    echo ">>> Generated UI_COOKIE_SECRET in $APP_DIR/.env"
+fi
+# .env now holds the session signing key: keep it owner-only.
+chmod 600 $APP_DIR/.env
+
 echo ">>> Setting up Python environment..."
 su - $USER -c "cd $APP_DIR && python3 -m venv .venv"
 su - $USER -c "cd $APP_DIR && .venv/bin/pip install --upgrade pip"

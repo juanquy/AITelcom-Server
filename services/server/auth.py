@@ -1,4 +1,6 @@
 import os
+import secrets
+import logging
 from fastapi import Request, HTTPException
 from datetime import datetime, timedelta
 from typing import Dict
@@ -6,40 +8,101 @@ from typing import Dict
 from .db import get_user_by_username, verify_password, update_user_last_login
 
 
-# Keep env vars as fallback for initial setup only
-ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
-USER_USERNAME = os.getenv("USER_USERNAME", "user")
-USER_PASSWORD = os.getenv("USER_PASSWORD", "user123")
+logger = logging.getLogger(__name__)
+
+
+# ADMIN_USERNAME / ADMIN_PASSWORD are NOT login credentials. They are read once,
+# only when no local account holds a usable password, to seed the database on a
+# first run. Reading them on every login (the previous behaviour, defaulting to
+# admin/admin123) was a permanent backdoor: deactivating a database user did not
+# revoke access, and the shipped defaults were guessable.
+
+_dummy_hash_cache: str | None = None
+
+
+def _dummy_hash() -> str:
+    """Bcrypt hash used to equalize timing for unknown/deactivated users."""
+    global _dummy_hash_cache
+    if _dummy_hash_cache is None:
+        from .db import hash_password
+        _dummy_hash_cache = hash_password(secrets.token_urlsafe(24))
+    return _dummy_hash_cache
+
+
+def bootstrap_admin_password() -> Dict[str, object]:
+    """Seed a local admin password the first time, when none exists.
+
+    Never overwrites an existing password hash. To rotate an established
+    password, use:  python -m server.cli set-password <username>
+    """
+    from .db import create_user, get_engine, update_user, UserModel
+    from sqlalchemy.orm import Session
+
+    username = os.getenv("ADMIN_USERNAME", "admin")
+
+    engine = get_engine()
+    with Session(engine) as s:
+        seeded = s.query(UserModel).filter(
+            UserModel.provider == "local",
+            UserModel.password_hash.isnot(None),
+        ).count()
+        existing = s.query(UserModel).filter(UserModel.username == username).first()
+
+    if seeded:
+        return {"status": "skipped", "reason": "a local account already has a password"}
+
+    password = os.getenv("ADMIN_PASSWORD", "") or secrets.token_urlsafe(24)
+    if existing:
+        update_user(existing.id, password=password)
+        action = f"set password for existing local user {username!r}"
+    else:
+        create_user(username=username, password=password, email=None, role="admin")
+        action = f"created local admin user {username!r}"
+
+    # Written to a file rather than the log: logs have been committed to this
+    # repo before, and a password in server.log would repeat that mistake.
+    path = os.path.join(os.getcwd(), "data", "admin-initial-password.txt")
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(f"{username}\n{password}\n")
+        logger.warning(
+            "First-run admin bootstrap: %s. Initial password written to %s "
+            "(mode 0600) - sign in, change it, then delete that file.", action, path,
+        )
+        return {"status": "bootstrapped", "action": action, "path": path}
+    except OSError:
+        logger.warning(
+            "First-run admin bootstrap: %s. Could not write the initial password "
+            "to disk; set ADMIN_PASSWORD and restart. Action: %s", action, action,
+        )
+        return {"status": "bootstrapped", "action": action, "path": None}
 
 
 def login_user(request: Request, username: str, password: str) -> str:
-    """Authenticate user against database."""
+    """Authenticate a user against the database. There is no env-var fallback."""
     user = get_user_by_username(username)
-    
-    if user and user.is_active:
-        # Database user - verify password hash
-        if user.password_hash and verify_password(password, user.password_hash):
-            request.session["auth_user"] = user.username or user.subject
-            request.session["auth_role"] = user.role
-            request.session["auth_provider"] = user.provider
-            request.session["user_id"] = user.id
-            update_user_last_login(user.id)
-            return user.role
-    
-    # Fallback to env vars for backward compatibility (will be removed after migration)
-    if username == ADMIN_USERNAME and password == ADMIN_PASSWORD:
-        request.session["auth_user"] = username
-        request.session["auth_role"] = "admin"
-        request.session["auth_provider"] = "local"
-        return "admin"
-    elif username == USER_USERNAME and password == USER_PASSWORD:
-        request.session["auth_user"] = username
-        request.session["auth_role"] = "user"
-        request.session["auth_provider"] = "local"
-        return "user"
-    
-    raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    if not user or not user.is_active or not user.password_hash:
+        # Unknown, deactivated or SSO-only account. Burn a bcrypt round so a
+        # missing user is not detectable by response time, then answer exactly
+        # as we would for a wrong password.
+        verify_password(password or "", _dummy_hash())
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    if not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    # Rebuild the session on successful auth so a session id handed out before
+    # login cannot be reused by an attacker (session fixation).
+    request.session.clear()
+    request.session["auth_user"] = user.username or user.subject
+    request.session["auth_role"] = user.role
+    request.session["auth_provider"] = user.provider
+    request.session["user_id"] = user.id
+    update_user_last_login(user.id)
+    return user.role
 
 
 def logout_user(request: Request) -> None:
@@ -59,7 +122,6 @@ def require_auth(request: Request) -> None:
     """Require user to be authenticated. Raises 401 if not logged in."""
     user = request.session.get("auth_user")
     if not user:
-        from fastapi.responses import RedirectResponse
         raise HTTPException(status_code=401, detail="Authentication required")
 
 

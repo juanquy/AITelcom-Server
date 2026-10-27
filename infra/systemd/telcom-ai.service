@@ -6,6 +6,10 @@ Wants=network-online.target
 [Service]
 Type=simple
 Environment=PYTHONUNBUFFERED=1
+# UI_COOKIE_SECRET and the other tokens come from here; the app refuses to start
+# without UI_COOKIE_SECRET, so a missing file shows up in the journal as that
+# error rather than as a server running with a guessable signing key.
+EnvironmentFile=-/opt/telcom-ai/.env
 WorkingDirectory=/opt/telcom-ai
 ExecStart=/usr/bin/uvicorn services.server.main:app --host 0.0.0.0 --port 8080
 Restart=on-failure

@@ -1,0 +1,33 @@
+{
+  "_comment": "Template. Copy to data/config.json and fill in real values. data/config.json holds live tokens and is gitignored - never commit it.",
+  "admin_ui_token": "",
+  "zabbix_token": "",
+  "zabbix_url": "https://zabbix.example.com",
+  "zabbix_api_token": "",
+  "sandvine_token": "",
+  "zabbix_mapping": {
+    "device_id": "host",
+    "problem": "name",
+    "severity": "severity",
+    "status": "status",
+    "ts": "ts",
+    "date": "date",
+    "time": "time"
+  },
+  "sandvine_mapping": {
+    "device_id": "device_id",
+    "ts": "ts",
+    "traffic_bps": "traffic_bps",
+    "latency_ms": "latency_ms",
+    "packet_loss": "packet_loss"
+  },
+  "llm_provider": "ollama",
+  "llm_base_url": "http://localhost:11434",
+  "llm_model": "llama3.1:8b",
+  "llm_max_tokens": null,
+  "llm_temperature": null,
+  "log_format": null,
+  "log_level": null,
+  "stt_base_url": null,
+  "tts_base_url": null
+}

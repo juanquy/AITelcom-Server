@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime
 from typing import Iterable, List
 
 from sqlalchemy import create_engine, Integer, String, Float, DateTime, JSON
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, Session
+
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -292,14 +296,49 @@ def get_engine():
     return _engine
 
 
+def _ensure_user_username_unique() -> None:
+    """Backfill the unique constraint on users.username.
+
+    Base.metadata.create_all() only emits CREATE TABLE for tables that do not
+    exist yet - it never ALTERs an existing one. So databases created before
+    UserModel.username declared unique=True keep a plain non-unique index, which
+    lets two accounts share a username while get_user_by_username().first()
+    silently resolves whichever row SQLite happens to return.
+    """
+    engine = get_engine()
+    try:
+        with engine.begin() as c:
+            dupes = c.exec_driver_sql(
+                "SELECT username, COUNT(*) FROM users WHERE username IS NOT NULL "
+                "GROUP BY username HAVING COUNT(*) > 1"
+            ).fetchall()
+            if dupes:
+                logger.error(
+                    "users.username has duplicate values %s - the unique index was "
+                    "NOT applied. Resolve the duplicates, then restart; until then "
+                    "login resolves to an arbitrary row.", [d[0] for d in dupes],
+                )
+                return
+            # NULL usernames (SSO-only accounts) stay distinct under a unique
+            # index in both SQLite and Postgres, so they are unaffected.
+            c.exec_driver_sql(
+                "CREATE UNIQUE INDEX IF NOT EXISTS ux_users_username ON users(username)"
+            )
+    except Exception:
+        # Non-fatal: the users table may not exist on a very first run, in which
+        # case create_all above has just made it with the constraint inline.
+        logger.debug("users.username unique backfill skipped", exc_info=True)
+
+
 def init_db() -> None:
     engine = get_engine()
     Base.metadata.create_all(engine)
+    _ensure_user_username_unique()
     try:
         init_timescale()
     except Exception:
         # Timescale is optional; ignore if not available
-        pass
+        logger.debug("timescale init skipped", exc_info=True)
 
 
 def init_timescale() -> None:
